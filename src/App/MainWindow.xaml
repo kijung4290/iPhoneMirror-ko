@@ -1193,6 +1193,25 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0"
+                                Click="OnControlStatusBannerClick"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Center"
+                                Margin="0,0,10,0"
+                                Padding="10,5"
+                                MinHeight="30"
+                                Background="{DynamicResource ControlFillBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                Foreground="{DynamicResource TextBrush}"
+                                FontSize="11"
+                                Cursor="Hand"
+                                Visibility="{Binding PreviewAndObsVisibility}"
+                                ToolTip="클릭하여 블루투스 연결 안내 또는 기기 바인더 열기">
+                            <TextBlock Text="{Binding ControlBannerText}"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center"/>
+                        </Button>
                         <StackPanel x:Name="PreviewQuickActions" Grid.Column="1"
                                     Orientation="Horizontal" VerticalAlignment="Center"
                                     Visibility="{Binding PreviewAndObsVisibility}">
@@ -1203,7 +1222,7 @@
                                     AutomationProperties.AutomationId="WirelessControlButton">
                                 <StackPanel Orientation="Horizontal">
                                     <ui:SymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="Wifi120" FontSize="15"/>
-                                    <TextBlock Text="무선 제어" Margin="6,0,0,0"/>
+                                    <TextBlock Text="{Binding WirelessToolbarText}" Margin="6,0,0,0"/>
                                 </StackPanel>
                             </Button>
                             <Button Click="OnStartUsbControlClick"
@@ -1213,17 +1232,17 @@
                                     AutomationProperties.AutomationId="UsbControlButton">
                                 <StackPanel Orientation="Horizontal">
                                     <ui:SymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="UsbPlug24" FontSize="15"/>
-                                    <TextBlock Text="유선 제어" Margin="6,0,0,0"/>
+                                    <TextBlock Text="{Binding WiredToolbarText}" Margin="6,0,0,0"/>
                                 </StackPanel>
                             </Button>
                             <Button Click="OnStartBluetoothControlClick"
-                                    IsEnabled="{Binding CanStartBluetoothControl}"
+                                    IsEnabled="{Binding CanToggleBluetoothControl}"
                                     Style="{StaticResource PreviewToolButton}"
                                     ToolTip="{Binding BluetoothControlActionText}"
                                     AutomationProperties.AutomationId="BluetoothControlButton">
                                 <StackPanel Orientation="Horizontal">
                                     <ui:SymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="Cursor20" FontSize="15"/>
-                                    <TextBlock Text="블루투스 제어" Margin="6,0,0,0"/>
+                                    <TextBlock Text="{Binding BluetoothToolbarText}" Margin="6,0,0,0"/>
                                 </StackPanel>
                             </Button>
                             <Button x:Name="QuickMediaOutputButton"

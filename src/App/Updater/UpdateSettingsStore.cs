@@ -47,7 +47,7 @@ internal sealed class UpdateSettings
     public int BluetoothControlShortcutVirtualKey { get; set; } = 0x78;
     public int BluetoothControlShortcutModifiers { get; set; }
     public int BluetoothControlShortcutSchema { get; set; }
-    public int BluetoothModeShortcutVirtualKey { get; set; }
+    public int BluetoothModeShortcutVirtualKey { get; set; } = 0x78;
     public int BluetoothModeShortcutModifiers { get; set; }
     public int WirelessModeShortcutVirtualKey { get; set; }
     public int WirelessModeShortcutModifiers { get; set; }

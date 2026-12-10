@@ -38,6 +38,7 @@ public partial class DeviceBindingWindow : Wpf.Ui.Controls.FluentWindow, INotify
     private DeviceViewModel? _selectedWiredDevice;
     private DeviceViewModel? _selectedAirPlayDevice;
     private BluetoothClientInfo? _selectedBluetoothClient;
+    private bool _bluetoothConnecting;
 
     public ObservableCollection<ProfileListItem> Profiles { get; } = [];
     public ObservableCollection<BluetoothClientInfo> BluetoothClients { get; } = [];
@@ -59,11 +60,15 @@ public partial class DeviceBindingWindow : Wpf.Ui.Controls.FluentWindow, INotify
     public string BluetoothIdentity => Profile?.BluetoothIdentity?.StableId ?? "";
     public bool HasWiredBinding => Profile?.WiredIdentity is not null;
     public bool HasAirPlayBinding => Profile?.AirPlayIdentity is not null;
+    public bool HasBluetoothBinding => Profile?.BluetoothIdentity is not null;
     public bool CanEditWired => Profile is not null && !HasWiredBinding;
     public bool CanEditAirPlay => Profile is not null && !HasAirPlayBinding;
     public bool CanBindWired => CanEditWired && SelectedWiredDevice is not null;
     public bool CanBindAirPlay => CanEditAirPlay && SelectedAirPlayDevice is not null;
     public bool CanBindBluetooth => Profile is not null && SelectedBluetoothClient is not null;
+    public bool CanConnectBluetooth => Profile is not null && !_bluetoothConnecting;
+    public string BluetoothConnectButtonText => _bluetoothConnecting ? "블루투스 준비 중..." : "기기 연결";
+    public string PcBluetoothNameText => $"이 PC의 블루투스 표시 이름: {Environment.MachineName}";
     private bool IsWiredConnected => Profile?.WiredIdentity is { } wired && WiredDevices.Any(device => DeviceViewModel.UdidEquals(device.Udid, wired.Udid));
     private bool IsAirPlayCurrent => Profile?.AirPlayIdentity is { } airPlay && AirPlayDevices.Any(device => DeviceViewModel.UdidEquals(device.Udid, airPlay.StableId));
 
@@ -128,7 +133,12 @@ public partial class DeviceBindingWindow : Wpf.Ui.Controls.FluentWindow, INotify
 
     private async void ConnectBluetoothClick(object sender, RoutedEventArgs e)
     {
-        if (Profile is null) return;
+        if (Profile is null)
+        {
+            MessageBox.Show(this, "먼저 왼쪽 목록에서 기기 프로필을 선택하거나, USB 또는 AirPlay로 아이폰을 연결하세요.", "Bluetooth 연결",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
         var profileId = Profile.Id;
         var profileName = Profile.DisplayName;
         var target = Profile.WiredIdentity?.Udid ?? Profile.AirPlayIdentity?.StableId;
@@ -138,30 +148,51 @@ public partial class DeviceBindingWindow : Wpf.Ui.Controls.FluentWindow, INotify
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        if (!await _viewModel.StartBluetoothPeripheralForConfigurationAsync(target))
+        _bluetoothConnecting = true;
+        Notify(nameof(CanConnectBluetooth));
+        Notify(nameof(BluetoothConnectButtonText));
+        var started = false;
+        try
         {
-            MessageBox.Show(this, "Bluetooth HID 연결을 시작할 수 없습니다. PC의 Bluetooth가 켜져 있는지 확인하세요.", "Bluetooth 연결",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-        var clientId = BluetoothConnectionWindow.Show(this, profileName,
-            _viewModel.GetReverseBluetoothClientsAsync, _viewModel.UnbindBluetoothControlBinding);
-        if (!string.IsNullOrWhiteSpace(clientId))
-        {
-            var result = _manager.Bind(profileId, DeviceIdentityType.Bluetooth, clientId,
-                clientId, null, userConfirmed: true);
-            if (result.Success)
+            started = await _viewModel.StartBluetoothPeripheralForConfigurationAsync(target);
+            if (!started)
             {
-                SynchronizeProfiles();
-            }
-            else
-            {
-                MessageBox.Show(this, result.Error ?? "Bluetooth 기기 바인딩을 저장할 수 없습니다.", "Bluetooth 연결",
+                var detail = string.IsNullOrWhiteSpace(_viewModel.BluetoothPeripheralStatus)
+                    ? string.Empty
+                    : $"\n\n세부 상태: {_viewModel.BluetoothPeripheralStatus}";
+                MessageBox.Show(this, $"Bluetooth HID 연결을 시작할 수 없습니다. PC의 Bluetooth가 켜져 있는지 확인하세요.{detail}", "Bluetooth 연결",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            var clientId = BluetoothConnectionWindow.Show(this, profileName,
+                _viewModel.GetReverseBluetoothClientsAsync, _viewModel.UnbindBluetoothControlBinding);
+            if (!string.IsNullOrWhiteSpace(clientId))
+            {
+                var result = _manager.Bind(profileId, DeviceIdentityType.Bluetooth, clientId,
+                    clientId, null, userConfirmed: true);
+                if (result.Success)
+                {
+                    SynchronizeProfiles();
+                }
+                else
+                {
+                    MessageBox.Show(this, result.Error ?? "Bluetooth 기기 바인딩을 저장할 수 없습니다.", "Bluetooth 연결",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
             }
         }
-        await _viewModel.StopBluetoothPeripheralConfigurationAsync();
-        await RefreshBluetoothClientsAsync();
+        catch (Exception error)
+        {
+            MessageBox.Show(this, $"Bluetooth 연결 중 오류가 발생했습니다: {error.Message}", "Bluetooth 연결",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            if (started)
+                await _viewModel.StopBluetoothPeripheralConfigurationAsync();
+            _bluetoothConnecting = false;
+            await RefreshBluetoothClientsAsync();
+        }
     }
     private void UnbindWiredClick(object sender, RoutedEventArgs e) => Unbind(DeviceIdentityType.Wired);
     private void UnbindAirPlayClick(object sender, RoutedEventArgs e) => Unbind(DeviceIdentityType.AirPlay);
@@ -193,6 +224,12 @@ public partial class DeviceBindingWindow : Wpf.Ui.Controls.FluentWindow, INotify
             if (profile is null) Profiles.Remove(item); else item.Update(profile);
         }
         foreach (var profile in profiles.Where(profile => Profiles.All(item => item.Id != profile.Id))) Profiles.Add(new ProfileListItem(profile));
+        if (_selectedProfile is null || !Profiles.Contains(_selectedProfile))
+        {
+            _selectedProfile = Profiles.FirstOrDefault();
+            SynchronizeSelectedDevices();
+            Notify(nameof(SelectedProfile));
+        }
         NotifyAll();
     }
 
@@ -214,7 +251,7 @@ public partial class DeviceBindingWindow : Wpf.Ui.Controls.FluentWindow, INotify
     private static DeviceFingerprint GetFingerprint(DeviceViewModel device) => new(device.ProductType, device.ModelDisplay, null, null, device.OsVersion);
     private void CloseClick(object sender, RoutedEventArgs e) => Close();
     private void OnDevicesChanged(object? sender, NotifyCollectionChangedEventArgs e) => Dispatcher.InvokeAsync(() => { CreateProfilesForConnectedUsbDevices(); SynchronizeProfiles(); Notify(nameof(WiredDevices)); Notify(nameof(AirPlayDevices)); });
-    private void NotifyAll() { Notify(nameof(ProfileTitle)); Notify(nameof(WiredStatus)); Notify(nameof(WiredIdentity)); Notify(nameof(AirPlayStatus)); Notify(nameof(AirPlayIdentity)); Notify(nameof(BluetoothStatus)); Notify(nameof(BluetoothIdentity)); Notify(nameof(HasWiredBinding)); Notify(nameof(HasAirPlayBinding)); Notify(nameof(CanEditWired)); Notify(nameof(CanEditAirPlay)); Notify(nameof(CanBindWired)); Notify(nameof(CanBindAirPlay)); Notify(nameof(CanBindBluetooth)); }
+    private void NotifyAll() { Notify(nameof(ProfileTitle)); Notify(nameof(WiredStatus)); Notify(nameof(WiredIdentity)); Notify(nameof(AirPlayStatus)); Notify(nameof(AirPlayIdentity)); Notify(nameof(BluetoothStatus)); Notify(nameof(BluetoothIdentity)); Notify(nameof(HasWiredBinding)); Notify(nameof(HasAirPlayBinding)); Notify(nameof(HasBluetoothBinding)); Notify(nameof(CanEditWired)); Notify(nameof(CanEditAirPlay)); Notify(nameof(CanBindWired)); Notify(nameof(CanBindAirPlay)); Notify(nameof(CanBindBluetooth)); Notify(nameof(CanConnectBluetooth)); Notify(nameof(BluetoothConnectButtonText)); }
     private void Notify([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new(name));
     public event PropertyChangedEventHandler? PropertyChanged;
 }

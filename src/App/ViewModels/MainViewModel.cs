@@ -353,6 +353,31 @@ internal sealed class MainViewModel : INotifyPropertyChanged
         (_wirelessControlEnabled || (!_usbControlEnabled && CanEnableWirelessControlFor(SelectedDevice)));
     public string WiredControlActionText => _usbControlEnabled ? "유선 제어 끄기" : "유선 제어 켜기";
     public string WirelessControlActionText => _wirelessControlEnabled ? "무선 제어 끄기" : "무선 제어 켜기";
+    public string WiredToolbarText =>
+        _usbControlStarting && !_wirelessControlEnabled ? "유선 연결 중..." :
+        _usbControlStopping && !_wirelessControlEnabled ? "유선 중지 중..." :
+        _usbControlEnabled ? "유선 제어 중 (끄기)" : "유선 제어";
+    public string WirelessToolbarText =>
+        _usbControlStarting && _wirelessControlEnabled ? "무선 연결 중..." :
+        _usbControlStopping && _wirelessControlEnabled ? "무선 중지 중..." :
+        _wirelessControlEnabled ? "무선 제어 중 (끄기)" : "무선 제어";
+    public string BluetoothToolbarText =>
+        _bluetoothControlStarting ? "블루투스 준비 중..." :
+        _bluetoothControlStopping ? "블루투스 중지 중..." :
+        _bluetoothControlEnabled && _bluetoothControlConnected ? "블루투스 제어 중 (끄기)" :
+        _bluetoothControlEnabled ? "블루투스 대기 중 (끄기)" : "블루투스 제어";
+    public string ControlBannerText =>
+        _bluetoothControlEnabled && _bluetoothControlConnected
+            ? "● 블루투스 제어 중 · F9 또는 버튼으로 마우스 해제" :
+        _bluetoothControlEnabled
+            ? $"● 블루투스 연결 대기 중 · 아이폰 Bluetooth에서 '{_bluetoothControl.SuggestedDeviceName}' 선택 (클릭해 안내)" :
+        _usbControlEnabled
+            ? "● 유선 제어 중 · 화면을 직접 클릭·드래그하세요" :
+        _wirelessControlEnabled
+            ? "● 무선 제어 중 · 화면을 직접 클릭·드래그하세요" :
+        _usbControlStarting
+            ? $"… {_usbControlStatus}" :
+            "화면 제어 꺼짐 · 오른쪽 [블루투스 제어](개발자 모드 불필요) 또는 [유선 제어] 클릭";
     public string UsbControlActionText => _usbControlStarting ? "역방향 제어 연결 중" :
         _usbControlStopping ? "USB 제어 종료 중" :
         !HasWiredUsbControlDevice && !_usbControlEnabled ? "USB 연결 필요" :
@@ -1208,6 +1233,8 @@ internal sealed class MainViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(CanStartBluetoothControl));
                 OnPropertyChanged(nameof(CanStopBluetoothControl));
                 OnPropertyChanged(nameof(CanToggleBluetoothControl));
+                OnPropertyChanged(nameof(BluetoothToolbarText));
+                OnPropertyChanged(nameof(ControlBannerText));
                 StartBluetoothControlCommand.NotifyCanExecuteChanged();
                 StopBluetoothControlCommand.NotifyCanExecuteChanged();
                 ToggleBluetoothControlCommand.NotifyCanExecuteChanged();
@@ -1334,8 +1361,9 @@ internal sealed class MainViewModel : INotifyPropertyChanged
         _bluetoothControlDeviceUdid = controlDeviceUdid;
         var savedBinding = GetBluetoothControlBinding(controlDeviceUdid);
         _reverseControlSetupActive = fromReverseControl && configurationOnly;
-        _bluetoothControlNoticePending = !fromReverseControl && _bluetoothNoticePolicy.ShouldShowForDevice(
-            controlDeviceUdid);
+        _bluetoothControlNoticePending = !fromReverseControl &&
+            (savedBinding is null ||
+             _bluetoothNoticePolicy.ShouldShowForDevice(controlDeviceUdid));
         _bluetoothControlInputEnabled = !configurationOnly && savedBinding is not null &&
             !_bluetoothControlNoticePending;
         _bluetoothControlStarting = true;
@@ -1398,7 +1426,7 @@ internal sealed class MainViewModel : INotifyPropertyChanged
                 _reverseInputRouter.Begin(bluetoothIdentity.AppleUdid,
                     ReverseControlMode.Bluetooth);
             NotifyBluetoothControlStateChanged();
-            if (!_bluetoothControlConnected && _bluetoothControlNoticePending &&
+            if (!_bluetoothControlConnected && !fromReverseControl && !configurationOnly &&
                 Application.Current?.MainWindow is { } owner)
                 BluetoothControlNoticeWindow.ShowWaiting(owner,
                     _bluetoothControl.SuggestedDeviceName);
@@ -1459,8 +1487,16 @@ internal sealed class MainViewModel : INotifyPropertyChanged
     internal bool IsBluetoothReverseControlEnabled => _bluetoothControlEnabled;
     internal bool IsBluetoothPeripheralAdvertising => _bluetoothControl.IsAdvertising;
     internal string BluetoothPeripheralStatus => _bluetoothControl.Error ?? _bluetoothControl.Status;
+    internal void ShowBluetoothPairingGuide(Window owner)
+    {
+        BluetoothControlNoticeWindow.ShowWaiting(owner,
+            _bluetoothControl.SuggestedDeviceName);
+    }
+
     internal async Task<bool> StartBluetoothPeripheralForConfigurationAsync(string udid)
     {
+        if (_bluetoothControlEnabled || _bluetoothControl.IsAdvertising)
+            await DisableBluetoothControlAsync();
         await EnableBluetoothControlAsync(udid, fromReverseControl: true,
             configurationOnly: true);
         return _bluetoothControl.IsAdvertising;
@@ -2245,6 +2281,9 @@ internal sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanToggleWirelessControl));
         OnPropertyChanged(nameof(WiredControlActionText));
         OnPropertyChanged(nameof(WirelessControlActionText));
+        OnPropertyChanged(nameof(WiredToolbarText));
+        OnPropertyChanged(nameof(WirelessToolbarText));
+        OnPropertyChanged(nameof(ControlBannerText));
         OnPropertyChanged(nameof(UsbControlTargetUdid));
         ToggleUsbControlCommand.NotifyCanExecuteChanged();
     }
@@ -2259,6 +2298,8 @@ internal sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanStopBluetoothControl));
         OnPropertyChanged(nameof(CanToggleBluetoothControl));
         OnPropertyChanged(nameof(BluetoothControlActionText));
+        OnPropertyChanged(nameof(BluetoothToolbarText));
+        OnPropertyChanged(nameof(ControlBannerText));
         StartBluetoothControlCommand.NotifyCanExecuteChanged();
         StopBluetoothControlCommand.NotifyCanExecuteChanged();
         ToggleBluetoothControlCommand.NotifyCanExecuteChanged();

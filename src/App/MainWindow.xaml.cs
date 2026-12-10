@@ -435,7 +435,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         out BluetoothShortcutAction failedAction)
     {
         failedAction = BluetoothShortcutAction.BluetoothControl;
-        if (!KeyboardShortcut.HaveUniqueBoundValues(shortcuts.Values))
+        var activeShortcuts = shortcuts
+            .Where(pair => pair.Key != BluetoothShortcutAction.ReverseControl)
+            .Select(pair => pair.Value)
+            .ToArray();
+        if (!KeyboardShortcut.HaveUniqueBoundValues(activeShortcuts))
             return false;
         UnregisterConfiguredHotkeys();
         if (_windowSource is null) return true;
@@ -4953,17 +4957,25 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private async void OnPreviewWindowClick(object sender, RoutedEventArgs e) =>
         await OpenPreviewWindowAsync();
 
+    private void OnControlStatusBannerClick(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel.IsBluetoothControlEnabled && !_viewModel.BluetoothControlIsConnected)
+            _viewModel.ShowBluetoothPairingGuide(this);
+        else
+            OnNavigateReverseControlClick(sender, e);
+    }
+
     private async void OnStartBluetoothControlClick(object sender, RoutedEventArgs e)
     {
         try
         {
-            _viewModel.AddDiagnosticLog(AppLog.Event("bluetooth_control_toolbar_start",
+            _viewModel.AddDiagnosticLog(AppLog.Event("bluetooth_control_toolbar_toggle",
                 ("device", AppLog.Device(_viewModel.SelectedDevice?.Udid))));
-            await _viewModel.StartBluetoothControlAsync();
+            await _viewModel.ToggleBluetoothControlAsync();
         }
         catch (Exception error)
         {
-            _viewModel.AddUiLog($"블루투스 제어 시작 실패: {error.Message}");
+            _viewModel.AddUiLog($"블루투스 제어 작업 실패: {error.Message}");
             _viewModel.AddDiagnosticLog(AppLog.Event("bluetooth_control_toolbar_failed",
                 ("error", AppLog.Error(error))));
         }
