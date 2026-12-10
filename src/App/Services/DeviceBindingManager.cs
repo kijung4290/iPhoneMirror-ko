@@ -56,7 +56,8 @@ internal sealed class DeviceBindingManager
             {
                 DeviceIdentityType.Wired => new DeviceBindingProfile(Guid.NewGuid(),
                     NormalizeDisplayName(displayName), fingerprint,
-                    new WiredDeviceIdentity(stableId, displayName, fingerprint, now),
+                    new WiredDeviceIdentity(DirectUsbInputBridge.NormalizeAppleBridgeUdid(stableId),
+                        displayName, fingerprint, now),
                     null, null, now, now),
                 DeviceIdentityType.AirPlay => new DeviceBindingProfile(Guid.NewGuid(),
                     NormalizeDisplayName(displayName), fingerprint, null,
@@ -117,7 +118,7 @@ internal sealed class DeviceBindingManager
             var now = DateTime.UtcNow;
             var updated = type switch
             {
-                DeviceIdentityType.Wired => profile with { WiredIdentity = new(stableId, deviceName, fingerprint, now), DeviceFingerprint = profile.DeviceFingerprint ?? fingerprint, UpdatedAt = now },
+                DeviceIdentityType.Wired => profile with { WiredIdentity = new(DirectUsbInputBridge.NormalizeAppleBridgeUdid(stableId), deviceName, fingerprint, now), DeviceFingerprint = profile.DeviceFingerprint ?? fingerprint, UpdatedAt = now },
                 DeviceIdentityType.AirPlay => profile with { AirPlayIdentity = new(stableId, deviceName, fingerprint, now), DeviceFingerprint = profile.DeviceFingerprint ?? fingerprint, UpdatedAt = now },
                 _ => profile with { BluetoothIdentity = new(stableId, deviceName, now), UpdatedAt = now }
             };
@@ -180,18 +181,31 @@ internal sealed class DeviceBindingManager
             if (!File.Exists(_path)) return;
             var profiles = JsonSerializer.Deserialize<List<DeviceBindingProfile>>(
                 File.ReadAllText(_path)) ?? [];
-            var removedEmptyProfiles = false;
+            var changed = false;
             foreach (var profile in profiles)
             {
                 if (profile.WiredIdentity is null && profile.AirPlayIdentity is null &&
                     profile.BluetoothIdentity is null)
                 {
-                    removedEmptyProfiles = true;
+                    changed = true;
                     continue;
                 }
-                _profiles[profile.Id] = profile;
+                var normalizedProfile = profile;
+                if (profile.WiredIdentity is { } wired)
+                {
+                    var normalizedUdid = DirectUsbInputBridge.NormalizeAppleBridgeUdid(wired.Udid);
+                    if (!string.Equals(wired.Udid, normalizedUdid, StringComparison.Ordinal))
+                    {
+                        normalizedProfile = profile with
+                        {
+                            WiredIdentity = wired with { Udid = normalizedUdid }
+                        };
+                        changed = true;
+                    }
+                }
+                _profiles[normalizedProfile.Id] = normalizedProfile;
             }
-            if (removedEmptyProfiles) Persist();
+            if (changed) Persist();
         }
         catch (Exception error) { DiagnosticLogger.Exception("binding", "profile_load_failed", error); }
     }

@@ -61,6 +61,7 @@ public sealed class DirectUsbInputBridge : IAsyncDisposable
     {
         if (string.IsNullOrWhiteSpace(udid))
             throw new ArgumentException("Bridge transport requires an explicit Apple UDID.", nameof(udid));
+        udid = NormalizeAppleBridgeUdid(udid);
         Interlocked.Exchange(ref _stopping, 0);
         Interlocked.Exchange(ref _terminalEventReceived, 0);
         AuthMode = null;
@@ -161,21 +162,33 @@ public sealed class DirectUsbInputBridge : IAsyncDisposable
         return HasCompletePersonalizedDdiBundle(defaultDirectory) ? defaultDirectory : null;
     }
 
+    internal static string NormalizeAppleBridgeUdid(string udid)
+    {
+        var trimmed = udid.Trim();
+        // Modern Apple UDIDs (e.g. 00008150-000D1CC80A8A401C) are reported in
+        // uppercase by usbmuxd, while USB descriptors or saved bindings may be
+        // lowercase. Legacy 40-char hex UDIDs without a hyphen stay as-is.
+        return trimmed.Length == 25 && trimmed[8] == '-'
+            ? trimmed.ToUpperInvariant()
+            : trimmed;
+    }
+
     private static bool HasCompletePersonalizedDdiBundle(string directory)
     {
         if (!Directory.Exists(directory)) return false;
-        foreach (var fileName in new[]
-                 { "Image.dmg", "BuildManifest.plist", "Image.trustcache" })
+        foreach (var fileName in new[] { "Image.dmg", "BuildManifest.plist" })
         {
-            try
-            {
-                if (new FileInfo(Path.Combine(directory, fileName)).Length <= 0)
-                    return false;
-            }
-            catch (IOException) { return false; }
-            catch (UnauthorizedAccessException) { return false; }
+            if (!HasNonEmptyFile(Path.Combine(directory, fileName))) return false;
         }
-        return true;
+        return HasNonEmptyFile(Path.Combine(directory, "Image.trustcache")) ||
+               HasNonEmptyFile(Path.Combine(directory, "Image.dmg.trustcache"));
+    }
+
+    private static bool HasNonEmptyFile(string path)
+    {
+        try { return new FileInfo(path).Length > 0; }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     public async Task SendTouchBatchAsync(IReadOnlyList<TouchPoint> points, long timestampNs, long sequence, CancellationToken ct = default)
