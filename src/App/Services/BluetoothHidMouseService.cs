@@ -111,7 +111,18 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
     private byte _lastQueuedMouseButtons;
     private int _transportFailed;
     private int _advertisingStopRequested;
+    private int _advertisingStartupInProgress;
     private int _disposed;
+    private DateTimeOffset? _advertisingStartedAt;
+    // LE phones that were already bonded with Windows when the HID service
+    // was published. iOS caches the PC's GATT database at pairing time, so a
+    // bond created before the HID service existed usually never subscribes.
+    private readonly ConcurrentDictionary<string, byte> _phonesPairedBeforeAdvertising =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _phonePairingSeenAt =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, byte> LoggedGattReads =
+        new(StringComparer.OrdinalIgnoreCase);
     private string? _targetClientId;
     private string? _targetDeviceUdid;
     private string? _targetDeviceName;
@@ -227,11 +238,29 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
             Interlocked.Exchange(ref _transportFailed, 0);
             _lastReports.Clear();
             TrackSubscribedClients();
+            await SnapshotPairedPhonesAsync().ConfigureAwait(false);
             _advertisingStarted = new TaskCompletionSource<bool>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
-            _provider.StartAdvertising(advertising);
-            var completed = await Task.WhenAny(_advertisingStarted.Task,
-                Task.Delay(TimeSpan.FromSeconds(5), cancellationToken));
+            Task completed;
+            Interlocked.Exchange(ref _advertisingStartupInProgress, 1);
+            try
+            {
+                _provider.StartAdvertising(advertising);
+                completed = await Task.WhenAny(_advertisingStarted.Task,
+                    Task.Delay(TimeSpan.FromSeconds(5), cancellationToken));
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _advertisingStartupInProgress, 0);
+            }
+            // Windows (Intel/MediaTek stacks) can report Stopped/Aborted with
+            // error=Success while it replaces the advertisement, right before
+            // Started. That transition must not leave the transport poisoned.
+            if (IsAdvertising) Interlocked.Exchange(ref _transportFailed, 0);
+            _advertisingStartedAt = DateTimeOffset.Now;
+            DiagnosticLogger.Info("bluetooth", "hid_advertising_started",
+                ("status", (object?)_provider.AdvertisementStatus.ToString()),
+                ("paired_phones_before_start", (object?)_phonesPairedBeforeAdvertising.Count));
             if (completed != _advertisingStarted.Task || !IsAdvertising)
             {
                 StopAndClearProviderState();
@@ -471,32 +500,12 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
         }
         finally { _targetClientGate.Release(); }
 
-        // A phone can remain connected in Windows while the HID report
-        // characteristics have not subscribed yet (for example immediately
-        // after pairing or after the app restarts). Include connected BLE
-        // devices so the binding page can show that device and let the user
-        // explicitly bind it; routing still requires the stable device ID.
-        try
-        {
-            var connected = await DeviceInformation.FindAllAsync(
-                BluetoothLEDevice.GetDeviceSelectorFromConnectionStatus(
-                    BluetoothConnectionStatus.Connected));
-            var hidConnected = new List<string>();
-            foreach (var device in connected)
-            {
-                if (await IsHidDeviceAsync(device.Id).ConfigureAwait(false))
-                    hidConnected.Add(device.Id);
-            }
-            clientIds = clientIds.Concat(hidConnected)
-                .Where(id => !string.IsNullOrWhiteSpace(id))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-        }
-        catch (Exception error)
-        {
-            DiagnosticLogger.Exception("bluetooth", "connected_device_enumeration_failed", error);
-        }
-
+        // Only clients that subscribed to a HID input report can be
+        // controlled. The previous fallback asked connected phones whether
+        // *they* host a HID service, which an iPhone never does, and its
+        // uncached GATT query opened extra Windows-initiated connections.
+        // Phones that are paired but not subscribed are reported through
+        // GetPairingDiagnosticsAsync instead.
         var clients = new List<BluetoothClientInfo>(clientIds.Length);
         foreach (var id in clientIds)
         {
@@ -516,17 +525,164 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
         return clients;
     }
 
-    private static async Task<bool> IsHidDeviceAsync(string deviceId)
+    /// <summary>
+    /// Describes how far the iPhone/iPad got: bonded with Windows, connected,
+    /// and subscribed to the HID reports. Used by the pairing window so the
+    /// user can see why control is not available yet.
+    /// </summary>
+    internal async Task<BluetoothPairingDiagnostics> GetPairingDiagnosticsAsync()
     {
+        string[] subscribed = [];
+        if (await _targetClientGate.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false))
+        {
+            try
+            {
+                subscribed = EnumerateSubscribedClients()
+                    .Select(client => client.Session.DeviceId.Id)
+                    .Where(id => !string.IsNullOrWhiteSpace(id))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+            }
+            catch (Exception error)
+            {
+                DiagnosticLogger.ExceptionOnce("bluetooth-diagnostics-subscribers",
+                    "bluetooth", "pairing_diagnostics_subscribers_failed", error);
+            }
+            finally { _targetClientGate.Release(); }
+        }
+
+        var phones = new List<BluetoothPhonePairing>();
+        var pairedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var phone in await FindPairedPhonesAsync().ConfigureAwait(false))
+        {
+            pairedIds.Add(phone.Id);
+            var seenAt = _phonePairingSeenAt.GetOrAdd(phone.Id, _ => DateTimeOffset.Now);
+            phones.Add(new BluetoothPhonePairing(phone.Id, phone.Name, phone.Connected,
+                _phonesPairedBeforeAdvertising.ContainsKey(phone.Id),
+                subscribed.Contains(phone.Id, StringComparer.OrdinalIgnoreCase), seenAt));
+        }
+        // A phone that is no longer bonded will create a fresh bond (and a
+        // fresh GATT cache) the next time it pairs.
+        foreach (var id in _phonesPairedBeforeAdvertising.Keys)
+            if (!pairedIds.Contains(id)) _phonesPairedBeforeAdvertising.TryRemove(id, out _);
+        foreach (var id in _phonePairingSeenAt.Keys)
+            if (!pairedIds.Contains(id)) _phonePairingSeenAt.TryRemove(id, out _);
+
+        return new BluetoothPairingDiagnostics(IsAdvertising, _advertisingStartedAt,
+            subscribed.Length, phones);
+    }
+
+    private async Task SnapshotPairedPhonesAsync()
+    {
+        _phonesPairedBeforeAdvertising.Clear();
+        foreach (var phone in await FindPairedPhonesAsync().ConfigureAwait(false))
+            _phonesPairedBeforeAdvertising[phone.Id] = 0;
+    }
+
+    private static async Task<IReadOnlyList<(string Id, string Name, bool Connected)>>
+        FindPairedPhonesAsync()
+    {
+        var phones = new List<(string Id, string Name, bool Connected)>();
         try
         {
-            using var device = await BluetoothLEDevice.FromIdAsync(deviceId);
-            if (device is null) return false;
-            var result = await device.GetGattServicesForUuidAsync(HidServiceUuid,
-                BluetoothCacheMode.Uncached);
-            return result.Status == GattCommunicationStatus.Success && result.Services.Count > 0;
+            var paired = await DeviceInformation.FindAllAsync(
+                BluetoothLEDevice.GetDeviceSelectorFromPairingState(true));
+            foreach (var information in paired)
+            {
+                try
+                {
+                    using var device = await BluetoothLEDevice.FromIdAsync(information.Id);
+                    if (device is null || !LooksLikePhone(device)) continue;
+                    phones.Add((device.DeviceId, device.Name ?? information.Name ?? string.Empty,
+                        device.ConnectionStatus == BluetoothConnectionStatus.Connected));
+                }
+                catch { }
+            }
         }
-        catch { return false; }
+        catch (Exception error)
+        {
+            DiagnosticLogger.ExceptionOnce("bluetooth-diagnostics-paired",
+                "bluetooth", "paired_phone_enumeration_failed", error);
+        }
+        return phones;
+    }
+
+    private static bool LooksLikePhone(BluetoothLEDevice device)
+    {
+        var category = device.Appearance?.Category ?? 0;
+        if (category == BluetoothLEAppearanceCategories.HumanInterfaceDevice ||
+            category == BluetoothLEAppearanceCategories.Watch ||
+            category == BluetoothLEAppearanceCategories.HeartRate)
+            return false;
+        if (category == BluetoothLEAppearanceCategories.Phone) return true;
+        var name = device.Name ?? string.Empty;
+        return name.Contains("iPhone", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("iPad", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Removes the Windows-side bonds (BLE and Classic) of the given phones so
+    /// the phone can pair again while the HID service is published.
+    /// </summary>
+    internal async Task<int> RemoveWindowsPairingsAsync(IReadOnlyCollection<string> leDeviceIds)
+    {
+        var removed = 0;
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in leDeviceIds)
+        {
+            try
+            {
+                var information = await DeviceInformation.CreateFromIdAsync(id);
+                if (!string.IsNullOrWhiteSpace(information?.Name)) names.Add(information.Name);
+                if (information?.Pairing.IsPaired == true)
+                {
+                    var result = await information.Pairing.UnpairAsync();
+                    DiagnosticLogger.Info("bluetooth", "windows_pairing_removed",
+                        ("transport", "le"), ("client", AppLog.Device(id)),
+                        ("status", result.Status.ToString()));
+                    if (result.Status is DeviceUnpairingResultStatus.Unpaired or
+                        DeviceUnpairingResultStatus.AlreadyUnpaired) removed++;
+                }
+            }
+            catch (Exception error)
+            {
+                DiagnosticLogger.Exception("bluetooth", "windows_pairing_remove_failed", error,
+                    ("transport", "le"));
+            }
+            _phonesPairedBeforeAdvertising.TryRemove(id, out _);
+            _phonePairingSeenAt.TryRemove(id, out _);
+        }
+
+        // The same phone also has a Classic (BR/EDR) bond that Windows uses
+        // for calls/audio; it re-creates the LE bond through key derivation
+        // if it is left behind.
+        try
+        {
+            var classic = await DeviceInformation.FindAllAsync(
+                BluetoothDevice.GetDeviceSelectorFromPairingState(true));
+            foreach (var information in classic)
+            {
+                if (!names.Contains(information.Name ?? string.Empty)) continue;
+                try
+                {
+                    var result = await information.Pairing.UnpairAsync();
+                    DiagnosticLogger.Info("bluetooth", "windows_pairing_removed",
+                        ("transport", "classic"), ("client", AppLog.Device(information.Id)),
+                        ("status", result.Status.ToString()));
+                    if (result.Status == DeviceUnpairingResultStatus.Unpaired) removed++;
+                }
+                catch (Exception error)
+                {
+                    DiagnosticLogger.Exception("bluetooth", "windows_pairing_remove_failed",
+                        error, ("transport", "classic"));
+                }
+            }
+        }
+        catch (Exception error)
+        {
+            DiagnosticLogger.Exception("bluetooth", "classic_pairing_enumeration_failed", error);
+        }
+        return removed;
     }
 
     internal async Task<bool> BindTargetClientAsync(string clientId)
@@ -660,18 +816,20 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
             DefaultProtocolMode);
         _protocolModeCharacteristic.WriteRequested += OnProtocolModeWriteRequested;
         _protocolModeCharacteristic.ReadRequested += (sender, args) =>
-            RespondToReadAsync(args, () => GetProtocolModeValue(args));
+            RespondToReadAsync(args, () => GetProtocolModeValue(args), "protocol_mode");
         _wheelResolutionCharacteristic = await CreateFeatureCharacteristicAsync(service);
 
         var hidInfo = await CreateCharacteristicAsync(service,
             GattCharacteristicUuids.HidInformation,
             GattCharacteristicProperties.Read, HidInformation);
-        hidInfo.ReadRequested += (_, args) => RespondToReadAsync(args, () => HidInformation);
+        hidInfo.ReadRequested += (_, args) => RespondToReadAsync(args, () => HidInformation,
+            "hid_information");
         _ = hidInfo;
         var reportMap = await CreateCharacteristicAsync(service,
             GattCharacteristicUuids.ReportMap,
             GattCharacteristicProperties.Read, ReportMap);
-        reportMap.ReadRequested += (_, args) => RespondToReadAsync(args, () => ReportMap);
+        reportMap.ReadRequested += (_, args) => RespondToReadAsync(args, () => ReportMap,
+            "report_map");
         _ = reportMap;
         var controlPoint = await CreateCharacteristicAsync(service,
             GattCharacteristicUuids.HidControlPoint,
@@ -1050,6 +1208,7 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
             args.Status == GattServiceProviderAdvertisementStatus.StartedWithoutAllAdvertisementData)
         {
             if (Volatile.Read(ref _advertisingStopRequested) != 0) return;
+            Interlocked.Exchange(ref _transportFailed, 0);
             _advertisingStarted?.TrySetResult(true);
             SetStatus($"Bluetooth HID control is advertising ({args.Status}).", null);
         }
@@ -1061,6 +1220,7 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
                 _advertisingStopped?.TrySetResult(true);
                 return;
             }
+            if (Volatile.Read(ref _advertisingStartupInProgress) != 0) return;
             if (IsAdvertising) return;
             Interlocked.Exchange(ref _transportFailed, 1);
             SetStatus("Bluetooth HID control stopped unexpectedly.", args.Error.ToString());
@@ -1069,7 +1229,33 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
 
     private void OnSubscribedClientsChanged(GattLocalCharacteristic sender, object args)
     {
-        TrackClientRefresh(() => RefreshSubscribedClientsAsync(sender));
+        // This handler runs on the WinRT GATT callback thread. Reading
+        // SubscribedClients re-entrantly from that thread can fail with
+        // RPC_E_CANTCALLOUT_ININPUTSYNCCALL, so the refresh runs on the pool.
+        TrackClientRefresh(() => Task.Run(async () =>
+        {
+            LogSubscriptionSnapshot(sender);
+            await RefreshSubscribedClientsAsync(sender).ConfigureAwait(false);
+        }));
+    }
+
+    private void LogSubscriptionSnapshot(GattLocalCharacteristic sender)
+    {
+        try
+        {
+            var clients = sender.SubscribedClients
+                .Select(client => AppLog.Device(client.Session.DeviceId.Id))
+                .ToArray();
+            DiagnosticLogger.Info("bluetooth", "hid_subscription_changed",
+                ("report", GetReportName(sender)),
+                ("subscribers", clients.Length),
+                ("clients", string.Join('|', clients)));
+        }
+        catch (Exception error)
+        {
+            DiagnosticLogger.ExceptionOnce("bluetooth-hid-subscription-log",
+                "bluetooth", "hid_subscription_log_failed", error);
+        }
     }
 
     private async Task RefreshSubscribedClientsAsync(GattLocalCharacteristic sender)
@@ -1291,7 +1477,9 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
     {
         if (Volatile.Read(ref _disposed) != 0 ||
             args.Status != GattSessionStatus.Closed) return;
-        TrackClientRefresh(RefreshClosedSessionAsync);
+        DiagnosticLogger.Info("bluetooth", "hid_session_closed",
+            ("client", AppLog.Device(sender.DeviceId?.Id)), ("error", args.Error));
+        TrackClientRefresh(() => Task.Run(RefreshClosedSessionAsync));
     }
 
     private void TrackClientRefresh(Func<Task> factory)
@@ -1496,9 +1684,13 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
         }, "control_point_write");
 
     private static void RespondToReadAsync(GattReadRequestedEventArgs args,
-        Func<byte[]> valueFactory) => _ = RunGattCallbackAsync(
+        Func<byte[]> valueFactory, string characteristic = "report") => _ = RunGattCallbackAsync(
         () => args.GetDeferral(), async () =>
         {
+            var client = AppLog.Device(args.Session?.DeviceId?.Id);
+            if (LoggedGattReads.TryAdd($"{client}|{characteristic}", 0))
+                DiagnosticLogger.Info("bluetooth", "hid_gatt_read",
+                    ("characteristic", characteristic), ("client", client));
             var request = await args.GetRequestAsync();
             request?.RespondWithValue(CryptographicBuffer.CreateFromByteArray(valueFactory()));
         }, "characteristic_read");

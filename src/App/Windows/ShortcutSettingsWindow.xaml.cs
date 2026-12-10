@@ -226,6 +226,8 @@ public sealed class ShortcutBindingRow : INotifyPropertyChanged
             BluetoothShortcutAction.VolumeUp => "ShortcutSettingsVolumeUp",
             BluetoothShortcutAction.VolumeDown => "ShortcutSettingsVolumeDown",
             BluetoothShortcutAction.LockScreen => "ShortcutSettingsLockScreen",
+            BluetoothShortcutAction.PageNext => "ShortcutSettingsPageNext",
+            BluetoothShortcutAction.PagePrevious => "ShortcutSettingsPagePrevious",
             _ => "ShortcutSettingsBluetoothControl",
         });
         OnPropertyChanged(nameof(Label));

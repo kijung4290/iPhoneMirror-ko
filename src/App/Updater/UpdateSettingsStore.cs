@@ -71,6 +71,13 @@ internal sealed class UpdateSettings
     public int BluetoothBossShortcutModifiers { get; set; } = 0x0003;
     public int BluetoothLockScreenShortcutVirtualKey { get; set; }
     public int BluetoothLockScreenShortcutModifiers { get; set; }
+    // Defaults: Ctrl+Alt+Right / Ctrl+Alt+Left. Settings files written before
+    // this feature do not contain the keys, so they receive the defaults;
+    // clearing a binding stores 0 and stays unbound.
+    public int BluetoothPageNextShortcutVirtualKey { get; set; } = 0x27;
+    public int BluetoothPageNextShortcutModifiers { get; set; } = 0x0003;
+    public int BluetoothPagePreviousShortcutVirtualKey { get; set; } = 0x25;
+    public int BluetoothPagePreviousShortcutModifiers { get; set; } = 0x0003;
     public int BluetoothDockShortcutVirtualKey { get; set; }
     public int BluetoothDockShortcutModifiers { get; set; }
     public int BluetoothSearchShortcutVirtualKey { get; set; }
@@ -147,6 +154,10 @@ internal sealed class UpdateSettings
         BluetoothBossShortcutModifiers = BluetoothBossShortcutModifiers,
         BluetoothLockScreenShortcutVirtualKey = BluetoothLockScreenShortcutVirtualKey,
         BluetoothLockScreenShortcutModifiers = BluetoothLockScreenShortcutModifiers,
+        BluetoothPageNextShortcutVirtualKey = BluetoothPageNextShortcutVirtualKey,
+        BluetoothPageNextShortcutModifiers = BluetoothPageNextShortcutModifiers,
+        BluetoothPagePreviousShortcutVirtualKey = BluetoothPagePreviousShortcutVirtualKey,
+        BluetoothPagePreviousShortcutModifiers = BluetoothPagePreviousShortcutModifiers,
         BluetoothDockShortcutVirtualKey = BluetoothDockShortcutVirtualKey,
         BluetoothDockShortcutModifiers = BluetoothDockShortcutModifiers,
         BluetoothSearchShortcutVirtualKey = BluetoothSearchShortcutVirtualKey,

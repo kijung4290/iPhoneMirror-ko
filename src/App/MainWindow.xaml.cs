@@ -445,7 +445,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         UnregisterConfiguredHotkeys();
         if (_windowSource is null) return true;
         foreach (var action in Enum.GetValues<BluetoothShortcutAction>().Where(
-            action => action != BluetoothShortcutAction.ReverseControl))
+            action => action != BluetoothShortcutAction.ReverseControl &&
+                !KeyboardShortcut.IsLocalOnly(action)))
         {
             failedAction = action;
             var shortcut = shortcuts[action];
@@ -526,6 +527,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             app.UpdateSettings.BluetoothVolumeDownShortcutModifiers = (int)shortcuts[BluetoothShortcutAction.VolumeDown].Modifiers;
             app.UpdateSettings.BluetoothLockScreenShortcutVirtualKey = (int)shortcuts[BluetoothShortcutAction.LockScreen].VirtualKey;
             app.UpdateSettings.BluetoothLockScreenShortcutModifiers = (int)shortcuts[BluetoothShortcutAction.LockScreen].Modifiers;
+            app.UpdateSettings.BluetoothPageNextShortcutVirtualKey = (int)shortcuts[BluetoothShortcutAction.PageNext].VirtualKey;
+            app.UpdateSettings.BluetoothPageNextShortcutModifiers = (int)shortcuts[BluetoothShortcutAction.PageNext].Modifiers;
+            app.UpdateSettings.BluetoothPagePreviousShortcutVirtualKey = (int)shortcuts[BluetoothShortcutAction.PagePrevious].VirtualKey;
+            app.UpdateSettings.BluetoothPagePreviousShortcutModifiers = (int)shortcuts[BluetoothShortcutAction.PagePrevious].Modifiers;
             app.UpdateSettings.BluetoothShortcutSchema = 5;
             if (!app.SaveUpdateSettings())
             {
@@ -546,6 +551,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 app.UpdateSettings.BluetoothDockShortcutModifiers = snapshot.BluetoothDockShortcutModifiers;
                 app.UpdateSettings.BluetoothSiriShortcutVirtualKey = snapshot.BluetoothSiriShortcutVirtualKey;
                 app.UpdateSettings.BluetoothSiriShortcutModifiers = snapshot.BluetoothSiriShortcutModifiers;
+                app.UpdateSettings.BluetoothPageNextShortcutVirtualKey = snapshot.BluetoothPageNextShortcutVirtualKey;
+                app.UpdateSettings.BluetoothPageNextShortcutModifiers = snapshot.BluetoothPageNextShortcutModifiers;
+                app.UpdateSettings.BluetoothPagePreviousShortcutVirtualKey = snapshot.BluetoothPagePreviousShortcutVirtualKey;
+                app.UpdateSettings.BluetoothPagePreviousShortcutModifiers = snapshot.BluetoothPagePreviousShortcutModifiers;
                 app.UpdateSettings.BluetoothShortcutSchema = snapshot.BluetoothShortcutSchema;
                 _ = TryRegisterShortcutSet(previous, out _);
                 return LocalizationService.Get("ShortcutSettingsSaveFailed");
@@ -818,6 +827,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 ? _activeControlUdid
                 : _viewModel.SelectedDevice?.Udid;
             if (!IsBluetoothControlActiveFor(routeUdid)) return;
+            // A keyboard page swipe owns the HID button state until it ends;
+            // user motion queued meanwhile is sent afterwards.
+            if (Volatile.Read(ref _pageSwipeActive) != 0) return;
             lock (_controlQueueSync)
             {
                 if (!force && _pendingControlDx == 0 && _pendingControlDy == 0 &&
@@ -1125,6 +1137,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 ("usb_input_enabled", _viewModel.UsbControlIsInputEnabled),
                 ("usb_control_enabled", _viewModel.IsUsbControlEnabled)));
             if (!usbTargetActive && !bluetoothTargetActive) return;
+            // Independent preview windows route keys here directly; catch the
+            // page-swipe shortcut before the arrow key reaches the device.
+            if (TryHandlePageShortcutKey(e)) return;
             if (e.Kind == Controls.PreviewKeyboardKind.Reset)
             {
                 _controlKeyboardUsages.Clear();
@@ -6620,8 +6635,145 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             _ = _viewModel.ToggleWirelessControlAsync();
         else if (action == BluetoothShortcutAction.WiredControl)
             _ = _viewModel.ToggleWiredControlAsync();
+        else if (action is BluetoothShortcutAction.PageNext or BluetoothShortcutAction.PagePrevious)
+            _ = SendPageSwipeAsync(action == BluetoothShortcutAction.PageNext);
         else
             _ = SendConfiguredSystemShortcutAsync(action);
+    }
+
+    // Logical iPhone points dragged per page swipe, as a fraction of the
+    // shorter screen side. iOS turns a page after roughly a third.
+    private const double PageSwipeFraction = 0.45;
+    private const int PageSwipeSteps = 12;
+    private static readonly TimeSpan PageSwipeStepInterval = TimeSpan.FromMilliseconds(10);
+    private int _pageSwipeActive;
+
+    /// <summary>
+    /// Turns the page on the controlled iPhone/iPad (home screen pages,
+    /// photos, e-books, ...) by performing a horizontal drag. "Next" drags
+    /// toward the left edge of the mirrored picture, like a finger swipe.
+    /// </summary>
+    private async Task SendPageSwipeAsync(bool next)
+    {
+        if (Interlocked.Exchange(ref _pageSwipeActive, 1) != 0) return;
+        var target = _activeControlWindow != 0 ? _activeControlUdid :
+            _viewModel.SelectedDevice?.Udid;
+        try
+        {
+            var bluetoothTarget = _viewModel.BluetoothControlIsConnected &&
+                _viewModel.IsBluetoothControlTarget(target) && _controlButtons == 0;
+            var usbTarget = _viewModel.UsbControlIsInputEnabled &&
+                _viewModel.IsUsbControlTarget(target) && !_usbTouchPressed;
+            if (!bluetoothTarget && !usbTarget) return;
+            var width = _lastControlGeometryWidth != 0 ? _lastControlGeometryWidth :
+                _viewModel.SourceVideoWidth;
+            var height = _lastControlGeometryHeight != 0 ? _lastControlGeometryHeight :
+                _viewModel.SourceVideoHeight;
+            var rotation = _lastControlGeometryRotation;
+            var direction = next ? -1.0 : 1.0;
+            if (bluetoothTarget)
+                await SendBluetoothPageSwipeAsync(direction, width, height, rotation);
+            else
+                await SendUsbPageSwipeAsync(direction, width, height, rotation);
+            _viewModel.AddDiagnosticLog(AppLog.Event("page_swipe_sent",
+                ("direction", next ? "next" : "previous"), ("device", AppLog.Device(target)),
+                ("bluetooth", bluetoothTarget), ("usb", usbTarget)));
+        }
+        catch (Exception error)
+        {
+            _viewModel.AddDiagnosticLog(AppLog.Event("page_swipe_failed",
+                ("direction", next ? "next" : "previous"), ("device", AppLog.Device(target)),
+                ("error", AppLog.Error(error))));
+        }
+        finally
+        {
+            Volatile.Write(ref _pageSwipeActive, 0);
+        }
+    }
+
+    private async Task SendBluetoothPageSwipeAsync(double direction, uint width,
+        uint height, int rotation)
+    {
+        // The AssistiveTouch pointer is relative. Move it to the side the
+        // swipe starts from (the edge clamps it if there is no room), drag
+        // across with the button held, then release. The pointer ends up
+        // close to where the user left it.
+        var shortSide = width != 0 && height != 0 ? Math.Min(width, height) : 1179u;
+        var distance = shortSide * PointerSensitivity(width, height) * PageSwipeFraction;
+        (int X, int Y) Oriented(double screenDx)
+        {
+            var mapped = MapMouseDeltaToDeviceOrientation(screenDx, 0, width, height,
+                rotation,
+                _viewModel.AppliedBluetoothPortraitMouseDirection,
+                _viewModel.AppliedBluetoothLandscapeMouseDirection,
+                _viewModel.AppliedBluetoothMouseReverseHorizontal,
+                _viewModel.AppliedBluetoothMouseReverseVertical);
+            return ((int)Math.Round(mapped.X), (int)Math.Round(mapped.Y));
+        }
+        var step = Oriented(direction * distance / PageSwipeSteps);
+        var back = Oriented(-direction * distance / PageSwipeSteps);
+        for (var i = 0; i < PageSwipeSteps; i++)
+        {
+            await _viewModel.SendBluetoothMouseAsync(back.X, back.Y);
+            await Task.Delay(PageSwipeStepInterval);
+        }
+        await Task.Delay(40);
+        await _viewModel.SendBluetoothMouseAsync(0, 0, 1);
+        await Task.Delay(40);
+        for (var i = 0; i < PageSwipeSteps; i++)
+        {
+            await _viewModel.SendBluetoothMouseAsync(step.X, step.Y, 1);
+            await Task.Delay(PageSwipeStepInterval);
+        }
+        await Task.Delay(30);
+        await _viewModel.SendBluetoothMouseAsync(0, 0, 0);
+    }
+
+    private async Task SendUsbPageSwipeAsync(double direction, uint width,
+        uint height, int rotation)
+    {
+        // Touch control takes absolute coordinates: drag across the middle
+        // of the mirrored picture, then map to the device orientation.
+        (double X, double Y) Device(double x, double y) =>
+            BluetoothMouseOrientationMapper.MapNormalized(x, y, width, height, rotation,
+                _viewModel.AppliedBluetoothPortraitMouseDirection,
+                _viewModel.AppliedBluetoothLandscapeMouseDirection,
+                _viewModel.AppliedBluetoothMouseReverseHorizontal,
+                _viewModel.AppliedBluetoothMouseReverseVertical);
+        var startX = direction < 0 ? 0.8 : 0.2;
+        var endX = direction < 0 ? 0.2 : 0.8;
+        var start = Device(startX, 0.5);
+        await _viewModel.SendUsbTouchAsync("down", start.X, start.Y);
+        var last = start;
+        for (var i = 1; i <= PageSwipeSteps; i++)
+        {
+            await Task.Delay(PageSwipeStepInterval);
+            last = Device(startX + (endX - startX) * i / PageSwipeSteps, 0.5);
+            await _viewModel.SendUsbTouchAsync("move", last.X, last.Y);
+        }
+        await Task.Delay(20);
+        await _viewModel.SendUsbTouchAsync("up", last.X, last.Y);
+    }
+
+    private bool TryHandlePageShortcutKey(Controls.PreviewKeyboardEventArgs e)
+    {
+        if (e.Kind is not (Controls.PreviewKeyboardKind.Down or Controls.PreviewKeyboardKind.Up))
+            return false;
+        var control = GetAsyncKeyState(0x11) < 0;
+        var alt = GetAsyncKeyState(0x12) < 0;
+        var shift = GetAsyncKeyState(0x10) < 0;
+        foreach (var action in new[] { BluetoothShortcutAction.PageNext,
+                     BluetoothShortcutAction.PagePrevious })
+        {
+            if (!_bluetoothShortcuts.TryGetValue(action, out var shortcut) ||
+                !shortcut.IsBound ||
+                !shortcut.MatchesVirtualKey(e.VirtualKey, control, alt, shift))
+                continue;
+            if (e.Kind == Controls.PreviewKeyboardKind.Down)
+                HandleConfiguredShortcut(action);
+            return true;
+        }
+        return false;
     }
 
     private async Task ToggleBossKeyWindowsAsync()

@@ -182,6 +182,8 @@
     <system:String x:Key="ShortcutSettingsHome">홈 화면으로 이동</system:String>
     <system:String x:Key="ShortcutSettingsBossKey">보스 키 (창 숨기기 / 표시)</system:String>
     <system:String x:Key="ShortcutSettingsLockScreen">화면 잠금</system:String>
+    <system:String x:Key="ShortcutSettingsPageNext">다음 화면으로 넘기기 (제어 중)</system:String>
+    <system:String x:Key="ShortcutSettingsPagePrevious">이전 화면으로 넘기기 (제어 중)</system:String>
     <system:String x:Key="ShortcutSettingsVolumeUp">볼륨 높이기</system:String>
     <system:String x:Key="ShortcutSettingsVolumeDown">볼륨 낮추기</system:String>
     <system:String x:Key="ShortcutSettingsDock">Dock 표시</system:String>

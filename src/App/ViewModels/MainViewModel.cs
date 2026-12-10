@@ -1503,6 +1503,10 @@ internal sealed class MainViewModel : INotifyPropertyChanged
     }
     internal Task StopBluetoothPeripheralConfigurationAsync() =>
         DisableBluetoothControlAsync();
+    internal Task<BluetoothPairingDiagnostics> GetBluetoothPairingDiagnosticsAsync() =>
+        _bluetoothControl.GetPairingDiagnosticsAsync();
+    internal Task<int> RemoveBluetoothWindowsPairingsAsync(IReadOnlyCollection<string> leDeviceIds) =>
+        _bluetoothControl.RemoveWindowsPairingsAsync(leDeviceIds);
     internal async Task<IReadOnlyList<BluetoothClientInfo>> GetReverseBluetoothClientsAsync() =>
         (await _bluetoothControl.GetSubscribedClientInfosAsync()).Select(MarkBluetoothClientBinding).ToArray();
     internal async Task<bool> BindReverseBluetoothClientAsync(string udid, string clientId)

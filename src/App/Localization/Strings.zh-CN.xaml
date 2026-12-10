@@ -182,6 +182,8 @@
     <system:String x:Key="ShortcutSettingsHome">回到桌面</system:String>
     <system:String x:Key="ShortcutSettingsBossKey">老板键（隐藏 / 显示窗口）</system:String>
     <system:String x:Key="ShortcutSettingsLockScreen">锁定屏幕</system:String>
+    <system:String x:Key="ShortcutSettingsPageNext">向后翻页（控制时）</system:String>
+    <system:String x:Key="ShortcutSettingsPagePrevious">向前翻页（控制时）</system:String>
     <system:String x:Key="ShortcutSettingsVolumeUp">音量+</system:String>
     <system:String x:Key="ShortcutSettingsVolumeDown">音量-</system:String>
     <system:String x:Key="ShortcutSettingsDock">显示 Dock</system:String>

@@ -182,6 +182,8 @@ Click Continue when ready, or Cancel.</system:String>
     <system:String x:Key="ShortcutSettingsHome">Go to Home Screen</system:String>
     <system:String x:Key="ShortcutSettingsBossKey">Boss key (hide / show windows)</system:String>
     <system:String x:Key="ShortcutSettingsLockScreen">Lock Screen</system:String>
+    <system:String x:Key="ShortcutSettingsPageNext">Next page swipe (while controlling)</system:String>
+    <system:String x:Key="ShortcutSettingsPagePrevious">Previous page swipe (while controlling)</system:String>
     <system:String x:Key="ShortcutSettingsVolumeUp">Volume up</system:String>
     <system:String x:Key="ShortcutSettingsVolumeDown">Volume down</system:String>
     <system:String x:Key="ShortcutSettingsDock">Show Dock</system:String>

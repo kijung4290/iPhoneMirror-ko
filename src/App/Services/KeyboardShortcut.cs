@@ -65,6 +65,8 @@ internal readonly record struct KeyboardShortcut(uint Modifiers, uint VirtualKey
             BluetoothShortcutAction.VolumeUp => FromStoredSettings(settings.BluetoothVolumeUpShortcutModifiers, settings.BluetoothVolumeUpShortcutVirtualKey, Unbound),
             BluetoothShortcutAction.VolumeDown => FromStoredSettings(settings.BluetoothVolumeDownShortcutModifiers, settings.BluetoothVolumeDownShortcutVirtualKey, Unbound),
             BluetoothShortcutAction.LockScreen => FromStoredSettings(settings.BluetoothLockScreenShortcutModifiers, settings.BluetoothLockScreenShortcutVirtualKey, Unbound),
+            BluetoothShortcutAction.PageNext => FromStoredSettings(settings.BluetoothPageNextShortcutModifiers, settings.BluetoothPageNextShortcutVirtualKey, Unbound),
+            BluetoothShortcutAction.PagePrevious => FromStoredSettings(settings.BluetoothPagePreviousShortcutModifiers, settings.BluetoothPagePreviousShortcutVirtualKey, Unbound),
             _ => Default,
         };
 
@@ -144,8 +146,18 @@ internal readonly record struct KeyboardShortcut(uint Modifiers, uint VirtualKey
     {
         BluetoothShortcutAction.ReverseControl => Unbound,
         BluetoothShortcutAction.BossKey => BossKeyDefault,
+        BluetoothShortcutAction.PageNext => PageNextDefault,
+        BluetoothShortcutAction.PagePrevious => PagePreviousDefault,
         _ => Unbound,
     };
+
+    internal static KeyboardShortcut PageNextDefault { get; } = new(Control | Alt, 0x27); // Ctrl+Alt+Right
+    internal static KeyboardShortcut PagePreviousDefault { get; } = new(Control | Alt, 0x25); // Ctrl+Alt+Left
+
+    /// <summary>Actions that act on the controlled device only and must not
+    /// steal the key system-wide through RegisterHotKey.</summary>
+    internal static bool IsLocalOnly(BluetoothShortcutAction action) =>
+        action is BluetoothShortcutAction.PageNext or BluetoothShortcutAction.PagePrevious;
 
     internal static bool HaveUniqueBoundValues(
         IEnumerable<KeyboardShortcut> shortcuts)
@@ -212,4 +224,9 @@ internal enum BluetoothShortcutAction
     VolumeUp,
     VolumeDown,
     LockScreen,
+    // Page swipes are performed as a drag gesture on the controlled iPhone.
+    // They are handled only while reverse control receives the keyboard and
+    // are never registered as Windows-wide hotkeys.
+    PageNext,
+    PagePrevious,
 }

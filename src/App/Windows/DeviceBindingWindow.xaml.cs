@@ -164,8 +164,10 @@ public partial class DeviceBindingWindow : Wpf.Ui.Controls.FluentWindow, INotify
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            var clientId = BluetoothConnectionWindow.Show(this, profileName,
-                _viewModel.GetReverseBluetoothClientsAsync, _viewModel.UnbindBluetoothControlBinding);
+            var clientId = BluetoothConnectionWindow.Show(this, profileName, Environment.MachineName,
+                _viewModel.GetReverseBluetoothClientsAsync, _viewModel.UnbindBluetoothControlBinding,
+                _viewModel.GetBluetoothPairingDiagnosticsAsync,
+                _viewModel.RemoveBluetoothWindowsPairingsAsync);
             if (!string.IsNullOrWhiteSpace(clientId))
             {
                 var result = _manager.Bind(profileId, DeviceIdentityType.Bluetooth, clientId,
