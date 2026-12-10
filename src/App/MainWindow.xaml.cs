@@ -48,6 +48,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private readonly MultiDevicePreviewManager _secondaryMirrors;
     private DeveloperToolsWindow? _developerToolsWindow;
     private DeviceBindingWindow? _reverseControlWindow;
+    private HelpGuideWindow? _helpGuideWindow;
     private readonly HashSet<string> _deviceProfileGuidanceShown =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _screenshotGate = new(1, 1);
@@ -1627,6 +1628,27 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void OnNavigateAboutClick(object sender, RoutedEventArgs e) =>
         OnAboutClick(sender, e);
+
+    private void OnNavigateHelpClick(object sender, RoutedEventArgs e) =>
+        ShowHelpGuideWindow();
+
+    private void ShowHelpGuideWindow()
+    {
+        if (_helpGuideWindow is { IsVisible: true })
+        {
+            if (_helpGuideWindow.WindowState == WindowState.Minimized)
+                _helpGuideWindow.WindowState = WindowState.Normal;
+            _helpGuideWindow.Activate();
+            return;
+        }
+        _helpGuideWindow = new HelpGuideWindow(() =>
+            OnNavigateReverseControlClick(this, new RoutedEventArgs()))
+        {
+            Owner = this
+        };
+        _helpGuideWindow.Closed += (_, _) => _helpGuideWindow = null;
+        _helpGuideWindow.Show();
+    }
 
     private void OnCloseDevicePanelClick(object sender, RoutedEventArgs e) =>
         SetLeftWorkspacePanel(LeftWorkspacePanel.None);
@@ -6456,6 +6478,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         if (TryRoutePreviewKeyboardEvent(key, Controls.PreviewKeyboardKind.Down))
         {
+            e.Handled = true;
+            return;
+        }
+        if (key == Key.F1 && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            ShowHelpGuideWindow();
             e.Handled = true;
             return;
         }

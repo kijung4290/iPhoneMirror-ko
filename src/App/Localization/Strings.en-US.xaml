@@ -684,12 +684,14 @@ Make sure the phone and computer are on the same local network and keep the devi
     <system:String x:Key="NavSettings">Settings</system:String>
     <system:String x:Key="NavDriver">Drivers</system:String>
     <system:String x:Key="NavAbout">About</system:String>
+    <system:String x:Key="NavHelp">Help</system:String>
     <system:String x:Key="NavMirroringDescription">Mirroring controls</system:String>
     <system:String x:Key="NavDevicesDescription">Choose a mirroring source</system:String>
     <system:String x:Key="NavSettingsDescription">Projection settings</system:String>
     <system:String x:Key="NavOutputDescription">Output settings</system:String>
     <system:String x:Key="NavDriverDescription">Driver manager</system:String>
     <system:String x:Key="NavAboutDescription">About and updates</system:String>
+    <system:String x:Key="NavHelpDescription">Usage guide, screen control, and FAQ (F1)</system:String>
     <system:String x:Key="NavExpandDescription">Expand navigation</system:String>
     <system:String x:Key="NavCollapseDescription">Collapse navigation</system:String>
     <system:String x:Key="NavExpandToolTip">Expand left navigation</system:String>

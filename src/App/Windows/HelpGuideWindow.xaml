@@ -1,0 +1,262 @@
+<ui:FluentWindow x:Class="IPhoneMirror.App.Windows.HelpGuideWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:animations="clr-namespace:IPhoneMirror.UI.Animations"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        Title="사용 도움말"
+        Width="820" Height="660" MinWidth="720" MinHeight="540"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
+        ExtendsContentIntoTitleBar="True"
+        WindowBackdropType="Mica" WindowCornerPreference="Round"
+        Background="{DynamicResource AppBackgroundBrush}"
+        Foreground="{DynamicResource TextBrush}"
+        AutomationProperties.AutomationId="HelpGuideWindow">
+    <ui:FluentWindow.Resources>
+        <Style x:Key="GuideCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource PanelAltBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="16,14"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
+        </Style>
+        <Style x:Key="GuideCardTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+        </Style>
+        <Style x:Key="GuideBody" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="LineHeight" Value="21"/>
+        </Style>
+        <Style x:Key="GuideMuted" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="LineHeight" Value="20"/>
+        </Style>
+    </ui:FluentWindow.Resources>
+
+    <Grid Style="{StaticResource SubWindowPageRoot}"
+          animations:PageTransition.IsEnabled="True">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="14"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="12"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Grid Style="{StaticResource SubWindowHeader}"
+              animations:WindowDragBehavior.IsEnabled="True">
+            <StackPanel Margin="0,0,48,0">
+                <TextBlock Text="iPhoneMirror 사용 도움말"
+                           Style="{StaticResource SubWindowTitle}"/>
+                <TextBlock Text="미러링 연결, PC 마우스·키보드 화면 제어, 단축키 및 문제 해결 안내"
+                           Style="{StaticResource SubWindowSubtitle}"/>
+            </StackPanel>
+            <Button Style="{StaticResource SubWindowCloseButton}" Click="OnCloseClick">
+                <ui:SymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="Dismiss20" FontSize="18"/>
+            </Button>
+        </Grid>
+
+        <TabControl x:Name="HelpTabs" Grid.Row="2"
+                    Style="{StaticResource SubWindowTabControl}">
+            <!-- 탭 1: 빠른 시작 -->
+            <TabItem Header="빠른 시작">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Padding="0,12,8,0">
+                    <StackPanel>
+                        <Border Style="{StaticResource GuideCard}">
+                            <StackPanel>
+                                <TextBlock Text="1. 화면 모드 확인 (제어 버튼이 안 보일 때)"
+                                           Style="{StaticResource GuideCardTitle}"/>
+                                <TextBlock Style="{StaticResource GuideBody}">
+                                    오른쪽 <Bold>설정</Bold> 패널(톱니바퀴)의 <Bold>앱 모드</Bold>가 <Bold>전체 모드</Bold>여야 미러링 화면 위에 <Bold>무선 제어 / 유선 제어 / 블루투스 제어</Bold> 버튼이 표시됩니다.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource GuideCard}">
+                            <StackPanel>
+                                <TextBlock Text="2. USB 유선 미러링 연결"
+                                           Style="{StaticResource GuideCardTitle}"/>
+                                <TextBlock Style="{StaticResource GuideBody}">
+                                    1) 아이폰과 PC를 USB 케이블로 연결하고 아이폰 잠금을 해제합니다.&#10;2) 아이폰에 “이 컴퓨터를 신뢰하겠습니까?”가 뜨면 <Bold>신뢰</Bold>를 탭합니다.&#10;3) 왼쪽 기기 목록에서 USB 아이폰을 선택하고 <Bold>미러링 시작</Bold>을 클릭합니다.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource GuideCard}">
+                            <StackPanel>
+                                <TextBlock Text="3. Wi-Fi 무선 미러링 연결 (AirPlay)"
+                                           Style="{StaticResource GuideCardTitle}"/>
+                                <TextBlock Style="{StaticResource GuideBody}">
+                                    1) PC와 아이폰을 <Bold>같은 공유기(로컬 네트워크)</Bold>에 연결합니다. (PC 유선 랜 + 아이폰 Wi-Fi가 같은 공유기여도 가능)&#10;2) 아이폰 오른쪽 위를 쓸어내려 <Bold>제어 센터 → 화면 미러링</Bold>에서 설정된 수신기 이름을 선택합니다.&#10;3) 최초 1회 왼쪽 메뉴의 <Bold>기기 바인더</Bold>에서 기존 USB 프로필에 AirPlay 기기를 <Bold>선택 기기 바인딩</Bold>해 두면, 무선 화면을 보면서도 유선·무선 제어를 바로 쓸 수 있습니다.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- 탭 2: 화면 제어 -->
+            <TabItem Header="화면 제어 (마우스·키보드)">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Padding="0,12,8,0">
+                    <StackPanel>
+                        <Border Style="{StaticResource GuideCard}">
+                            <StackPanel>
+                                <TextBlock Text="① 유선 제어 (가장 안정적 · 추천)"
+                                           Style="{StaticResource GuideCardTitle}"/>
+                                <TextBlock Style="{StaticResource GuideBody}">
+                                    • <Bold>장점</Bold>: PC 마우스 커서가 그대로 보이고, 미러링 화면에서 클릭한 정확한 위치가 바로 터치됩니다. (터치·드래그·스크롤·키보드 입력 지원)&#10;• <Bold>필수 조건</Bold>: 아이폰 <Bold>설정 → 개인정보 보호 및 보안 → 개발자 모드</Bold> ON(재시동 완료) + USB 케이블 연결 + 잠금 해제.&#10;• <Bold>추천 조합</Bold>: Wi-Fi AirPlay로 화면을 띄워 두고 USB 케이블만 꽂아 <Bold>유선 제어</Bold>를 켜면 QuickTime 모드 충돌 없이 가장 안정적으로 동작합니다.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource GuideCard}">
+                            <StackPanel>
+                                <TextBlock Text="② 무선 제어 (케이블 없이 Wi-Fi로 터치 제어)"
+                                           Style="{StaticResource GuideCardTitle}"/>
+                                <TextBlock Style="{StaticResource GuideBody}">
+                                    • <Bold>장점</Bold>: USB 케이블 없이 같은 공유기(Wi-Fi)로 마우스 클릭·키보드 입력을 전송합니다.&#10;• <Bold>필수 조건</Bold>: 개발자 모드 ON + 최초 1회 USB 신뢰 완료 + <Bold>기기 바인더</Bold>에서 USB·AirPlay 연결 + PC에 <Bold>Bonjour Service</Bold> 설치 + Windows 네트워크를 <Bold>개인 네트워크</Bold>로 설정.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource GuideCard}">
+                            <StackPanel>
+                                <TextBlock Text="③ 블루투스 제어 (개발자 모드 불필요)"
+                                           Style="{StaticResource GuideCardTitle}"/>
+                                <TextBlock Style="{StaticResource GuideBody}">
+                                    • <Bold>장점</Bold>: 개발자 모드를 켜지 않아도 블루투스 마우스·키보드 방식으로 제어할 수 있습니다.&#10;• <Bold>연결 순서</Bold>:&#10;  1) 아이폰 <Bold>설정 → 손쉬운 사용 → 터치 → AssistiveTouch</Bold> 켜기 (필수)&#10;  2) 기존에 PC와 아이폰이 블루투스로 페어링되어 있었다면 <Bold>양쪽 기기에서 모두 삭제</Bold> (아이폰 “이 기기 지우기” + 윈도우 “장치 제거”)&#10;  3) iPhoneMirror에서 <Bold>블루투스 제어</Bold>를 눌러 <Bold>블루투스 대기 중</Bold> 상태 유지&#10;  4) 아이폰 <Bold>설정 → Bluetooth → 기타 기기</Bold>에서 <Bold>이 PC 이름</Bold>을 선택해 새로 연결 (PC에서 아이폰을 찾는 것이 아님!)&#10;  5) 연결 후 <Bold>F9</Bold> 키로 제어 시작 / PC 마우스로 빠져나오기.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- 탭 3: 단축키 및 조작법 -->
+            <TabItem Header="단축키 &amp; 조작법">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Padding="0,12,8,0">
+                    <StackPanel>
+                        <Border Style="{StaticResource GuideCard}">
+                            <StackPanel>
+                                <TextBlock Text="기본 조작 방법"
+                                           Style="{StaticResource GuideCardTitle}"/>
+                                <TextBlock Style="{StaticResource GuideBody}">
+                                    • <Bold>마우스 왼쪽 클릭</Bold>: 아이폰 화면 탭&#10;• <Bold>마우스 드래그</Bold>: 화면 스와이프 / 앱 이동&#10;• <Bold>마우스 휠</Bold>: 위아래 스크롤&#10;• <Bold>PC 키보드 입력</Bold>: 아이폰 입력창에 바로 타이핑
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource GuideCard}">
+                            <StackPanel>
+                                <TextBlock Text="주요 단축키"
+                                           Style="{StaticResource GuideCardTitle}"/>
+                                <TextBlock Style="{StaticResource GuideBody}">
+                                    • <Bold>F9</Bold>: 블루투스 제어 시작 / 중지 (제어 중 PC 마우스로 빠져나오기)&#10;• <Bold>F1</Bold>: 이 사용 도움말 창 열기&#10;• <Bold>Ctrl + Shift + B</Bold>: 보스 키 (모든 미러링 창 즉시 숨기기 / 복원)&#10;• <Bold>마우스 우클릭 / 휠 클릭 등 시스템 키</Bold>: 오른쪽 <Bold>설정 → 단축키 설정</Bold>에서 홈, 앱 전환, 제어 센터, 유선·무선 제어 단축키를 원하는 키로 지정할 수 있습니다.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource GuideCard}">
+                            <StackPanel>
+                                <TextBlock Text="보안 및 오프라인 안내 (한국어 커스텀 빌드)"
+                                           Style="{StaticResource GuideCardTitle}"/>
+                                <TextBlock Style="{StaticResource GuideMuted}">
+                                    이 한국어 버전은 제3자 프록시 미러와 시작 시 자동 업데이트 외부 통신을 제거했으며, 미러링·화면 제어 데이터는 모두 로컬 PC와 아이폰 사이에서만 직접 통신합니다.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- 탭 4: 문제 해결 (FAQ) -->
+            <TabItem Header="문제 해결 (FAQ)">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Padding="0,12,8,0">
+                    <StackPanel>
+                        <Border Style="{StaticResource GuideCard}">
+                            <StackPanel>
+                                <TextBlock Text="Q. 상단에 유선 제어 / 무선 제어 버튼이 보이지 않아요"
+                                           Style="{StaticResource GuideCardTitle}"/>
+                                <TextBlock Style="{StaticResource GuideBody}">
+                                    오른쪽 <Bold>설정</Bold> 패널 맨 아래 <Bold>앱 모드</Bold>를 <Bold>간편 모드 → 전체 모드</Bold>로 변경하면 미러링 화면 위 제어 툴바가 바로 나타납니다.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource GuideCard}">
+                            <StackPanel>
+                                <TextBlock Text="Q. 유선 제어에서 socket_connection_broken 오류가 떠요"
+                                           Style="{StaticResource GuideCardTitle}"/>
+                                <TextBlock Style="{StaticResource GuideBody}">
+                                    USB QuickTime 미러링이 중간에 타임아웃되면 USB 소켓이 꼬일 수 있습니다. <Bold>USB 케이블을 한 번 뺐다가 다시 꽂고</Bold> 아이폰 잠금을 푼 뒤 <Bold>유선 제어</Bold>를 다시 눌러 주세요.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource GuideCard}">
+                            <StackPanel>
+                                <TextBlock Text="Q. 무선 제어에서 No RemotePairing service was discovered 오류가 떠요"
+                                           Style="{StaticResource GuideCardTitle}"/>
+                                <TextBlock Style="{StaticResource GuideBody}">
+                                    1) PC에 유선 랜과 Wi-Fi가 동시에 연결되어 있으면 하나만 유지하고, Windows 네트워크 프로필을 <Bold>개인 네트워크</Bold>로 설정하세요.&#10;2) PC에 Apple <Bold>Bonjour Service</Bold>가 실행 중인지, Windows 방화벽에서 iPhoneMirror가 허용되어 있는지 확인하세요.&#10;3) 기관·사내 공용 Wi-Fi는 보안상 기기 간 통신(AP 격리)을 막는 경우가 많습니다. 이 경우 USB 케이블로 <Bold>유선 제어</Bold>를 사용하세요.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource GuideCard}">
+                            <StackPanel>
+                                <TextBlock Text="Q. 개발자 이미지(DDI) 다운로드 오류(HTTP 429)가 떠요"
+                                           Style="{StaticResource GuideCardTitle}"/>
+                                <TextBlock Style="{StaticResource GuideBody}">
+                                    공용 IP에서 GitHub 요청 제한에 걸릴 때 발생합니다. 아래 <Bold>개발자 이미지 폴더 열기</Bold>를 눌러 <Bold>Image.dmg</Bold>, <Bold>BuildManifest.plist</Bold>, <Bold>Image.trustcache</Bold> 파일을 넣어 두면 인터넷 다운로드 없이 즉시 마운트됩니다.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource GuideCard}">
+                            <StackPanel>
+                                <TextBlock Text="Q. 블루투스가 “연결됨”인데 마우스 제어가 안 돼요"
+                                           Style="{StaticResource GuideCardTitle}"/>
+                                <TextBlock Style="{StaticResource GuideBody}">
+                                    기존 일반 블루투스(오디오)로 먼저 페어링되어 있으면 아이폰이 BLE 마우스 신호에 접속하지 않습니다. <Bold>양쪽 기기에서 기존 블루투스 등록을 모두 지운 뒤</Bold>, <Bold>블루투스 대기 중</Bold> 상태에서 아이폰에서 PC를 새로 연결하고 <Bold>AssistiveTouch</Bold>를 켜 주세요.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+
+        <Grid Grid.Row="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <WrapPanel VerticalAlignment="Center">
+                <Button Content="기기 바인더 열기" Click="OnOpenDeviceBinderClick"
+                        Padding="12,7" Margin="0,0,8,0"/>
+                <Button Content="개발자 이미지 폴더 열기" Click="OnOpenDdiFolderClick"
+                        Padding="12,7" Margin="0,0,8,0"/>
+                <Button Content="로그 폴더 열기" Click="OnOpenLogFolderClick"
+                        Padding="12,7" Margin="0,0,8,0"/>
+            </WrapPanel>
+            <Button Grid.Column="1" Content="닫기" Click="OnCloseClick"
+                    Style="{StaticResource PrimaryButton}" MinWidth="92" Padding="14,7"/>
+        </Grid>
+    </Grid>
+</ui:FluentWindow>

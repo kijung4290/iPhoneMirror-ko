@@ -684,12 +684,14 @@
     <system:String x:Key="NavSettings">設定</system:String>
     <system:String x:Key="NavDriver">驅動程式</system:String>
     <system:String x:Key="NavAbout">關於</system:String>
+    <system:String x:Key="NavHelp">說明</system:String>
     <system:String x:Key="NavMirroringDescription">螢幕鏡像控制</system:String>
     <system:String x:Key="NavDevicesDescription">選擇螢幕鏡像來源</system:String>
     <system:String x:Key="NavSettingsDescription">螢幕鏡像設定</system:String>
     <system:String x:Key="NavOutputDescription">輸出設定</system:String>
     <system:String x:Key="NavDriverDescription">驅動程式管理</system:String>
     <system:String x:Key="NavAboutDescription">關於與更新</system:String>
+    <system:String x:Key="NavHelpDescription">使用指南、螢幕控制與常見問題 (F1)</system:String>
     <system:String x:Key="NavExpandDescription">展開導覽</system:String>
     <system:String x:Key="NavCollapseDescription">收起導覽</system:String>
     <system:String x:Key="NavExpandToolTip">展開左側導覽</system:String>

@@ -684,12 +684,14 @@
     <system:String x:Key="NavSettings">설정</system:String>
     <system:String x:Key="NavDriver">드라이버</system:String>
     <system:String x:Key="NavAbout">정보</system:String>
+    <system:String x:Key="NavHelp">도움말</system:String>
     <system:String x:Key="NavMirroringDescription">미러링 제어</system:String>
     <system:String x:Key="NavDevicesDescription">미러링 소스 선택</system:String>
     <system:String x:Key="NavSettingsDescription">미러링 설정</system:String>
     <system:String x:Key="NavOutputDescription">출력 설정</system:String>
     <system:String x:Key="NavDriverDescription">드라이버 관리자</system:String>
     <system:String x:Key="NavAboutDescription">정보 및 업데이트</system:String>
+    <system:String x:Key="NavHelpDescription">사용 방법, 화면 제어 및 문제 해결 (F1)</system:String>
     <system:String x:Key="NavExpandDescription">탐색 메뉴 펼치기</system:String>
     <system:String x:Key="NavCollapseDescription">탐색 메뉴 접기</system:String>
     <system:String x:Key="NavExpandToolTip">왼쪽 탐색 메뉴 펼치기</system:String>

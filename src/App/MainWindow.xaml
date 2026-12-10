@@ -838,6 +838,16 @@
                 </ui:NavigationViewItem>
             </ui:NavigationView.MenuItems>
             <ui:NavigationView.FooterMenuItems>
+                <ui:NavigationViewItem x:Name="HelpGuideButton"
+                                       Style="{StaticResource ShellNavigationItem}"
+                                       Content="{DynamicResource NavHelp}"
+                                       Click="OnNavigateHelpClick"
+                                       ToolTip="{DynamicResource NavHelpDescription}"
+                                       AutomationProperties.AutomationId="HelpGuideButton">
+                    <ui:NavigationViewItem.Icon>
+                        <ui:SymbolIcon Symbol="QuestionCircle20" FontSize="20"/>
+                    </ui:NavigationViewItem.Icon>
+                </ui:NavigationViewItem>
                 <ui:NavigationViewItem x:Name="AboutButton"
                                        Style="{StaticResource ShellNavigationItem}"
                                        Content="{DynamicResource NavAbout}"
