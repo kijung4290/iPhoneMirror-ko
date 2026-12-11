@@ -89,7 +89,8 @@ public partial class BluetoothConnectionWindow : Wpf.Ui.Controls.FluentWindow
             ? "아이폰과 PC의 Bluetooth 페어링을 기다리는 중"
             : "Windows에 페어링된 기기: " + string.Join(", ", phones.Select(phone =>
                 $"{(string.IsNullOrWhiteSpace(phone.Name) ? "이름 없는 기기" : phone.Name)}" +
-                $" ({(phone.IsConnected ? "연결됨" : "연결 안 됨")})"));
+                $" ({(phone.IsConnected ? "연결됨" : "연결 안 됨")}" +
+                $"{(phone.IsClassicOnly ? " · 통화·음악용 연결만 있음" : "")})"));
 
         HidMark.Text = state.SubscribedClientCount > 0 ? ok : wait;
         HidText.Text = state.SubscribedClientCount > 0
@@ -101,7 +102,10 @@ public partial class BluetoothConnectionWindow : Wpf.Ui.Controls.FluentWindow
         if (stale.Count > 0)
         {
             var beforeAdvertising = stale.Any(phone => phone.PairedBeforeAdvertising);
-            StaleText.Text = (beforeAdvertising
+            var classicOnly = stale.Any(phone => phone.IsClassicOnly);
+            StaleText.Text = (classicOnly
+                    ? "이 아이폰은 Windows와 통화·음악용 Bluetooth로만 연결되어 있습니다. 이 상태에서는 아이폰이 PC를 이미 연결된 컴퓨터로 여겨 마우스 기능에 연결하지 않습니다."
+                    : beforeAdvertising
                     ? "이 아이폰은 PC가 마우스 신호를 보내기 전에 페어링되어, 아이폰이 PC를 일반 컴퓨터(통화·음악용)로 기억하고 있습니다."
                     : "페어링은 되었지만 아이폰이 PC의 마우스 기능에 연결하지 않았습니다.") +
                 "\n\n해결 순서:\n" +

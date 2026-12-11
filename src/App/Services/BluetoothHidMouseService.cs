@@ -260,7 +260,8 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
             _advertisingStartedAt = DateTimeOffset.Now;
             DiagnosticLogger.Info("bluetooth", "hid_advertising_started",
                 ("status", (object?)_provider.AdvertisementStatus.ToString()),
-                ("paired_phones_before_start", (object?)_phonesPairedBeforeAdvertising.Count));
+                ("paired_phones_before_start", (object?)_phonesPairedBeforeAdvertising.Count),
+                ("classic_only_phones", (object?)_phonesPairedBeforeAdvertising.Keys.Count(IsClassicDeviceId)));
             if (completed != _advertisingStarted.Task || !IsAdvertising)
             {
                 StopAndClearProviderState();
@@ -559,7 +560,8 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
             var seenAt = _phonePairingSeenAt.GetOrAdd(phone.Id, _ => DateTimeOffset.Now);
             phones.Add(new BluetoothPhonePairing(phone.Id, phone.Name, phone.Connected,
                 _phonesPairedBeforeAdvertising.ContainsKey(phone.Id),
-                subscribed.Contains(phone.Id, StringComparer.OrdinalIgnoreCase), seenAt));
+                subscribed.Contains(phone.Id, StringComparer.OrdinalIgnoreCase), seenAt,
+                phone.ClassicOnly));
         }
         // A phone that is no longer bonded will create a fresh bond (and a
         // fresh GATT cache) the next time it pairs.
@@ -579,10 +581,10 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
             _phonesPairedBeforeAdvertising[phone.Id] = 0;
     }
 
-    private static async Task<IReadOnlyList<(string Id, string Name, bool Connected)>>
+    private static async Task<IReadOnlyList<(string Id, string Name, bool Connected, bool ClassicOnly)>>
         FindPairedPhonesAsync()
     {
-        var phones = new List<(string Id, string Name, bool Connected)>();
+        var phones = new List<(string Id, string Name, bool Connected, bool ClassicOnly)>();
         try
         {
             var paired = await DeviceInformation.FindAllAsync(
@@ -594,7 +596,7 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
                     using var device = await BluetoothLEDevice.FromIdAsync(information.Id);
                     if (device is null || !LooksLikePhone(device)) continue;
                     phones.Add((device.DeviceId, device.Name ?? information.Name ?? string.Empty,
-                        device.ConnectionStatus == BluetoothConnectionStatus.Connected));
+                        device.ConnectionStatus == BluetoothConnectionStatus.Connected, false));
                 }
                 catch { }
             }
@@ -604,8 +606,45 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
             DiagnosticLogger.ExceptionOnce("bluetooth-diagnostics-paired",
                 "bluetooth", "paired_phone_enumeration_failed", error);
         }
+
+        // A phone paired from Windows (calls/audio, "Phone Link") only has a
+        // Classic bond. iOS then remembers the PC as a computer and never opens
+        // the LE HID service, so it must be reported for a clean re-pair too.
+        try
+        {
+            var leNames = new HashSet<string>(phones.Select(phone => phone.Name),
+                StringComparer.OrdinalIgnoreCase);
+            var classic = await DeviceInformation.FindAllAsync(
+                BluetoothDevice.GetDeviceSelectorFromPairingState(true));
+            foreach (var information in classic)
+            {
+                try
+                {
+                    using var device = await BluetoothDevice.FromIdAsync(information.Id);
+                    if (device is null) continue;
+                    var name = device.Name ?? information.Name ?? string.Empty;
+                    if (leNames.Contains(name) || !LooksLikeClassicPhone(device, name)) continue;
+                    phones.Add((device.DeviceId, name,
+                        device.ConnectionStatus == BluetoothConnectionStatus.Connected, true));
+                }
+                catch { }
+            }
+        }
+        catch (Exception error)
+        {
+            DiagnosticLogger.ExceptionOnce("bluetooth-diagnostics-paired-classic",
+                "bluetooth", "classic_phone_enumeration_failed", error);
+        }
         return phones;
     }
+
+    private static bool IsClassicDeviceId(string id) =>
+        !id.StartsWith("BluetoothLE#", StringComparison.OrdinalIgnoreCase);
+
+    private static bool LooksLikeClassicPhone(BluetoothDevice device, string name) =>
+        device.ClassOfDevice?.MajorClass == BluetoothMajorClass.Phone ||
+        name.Contains("iPhone", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("iPad", StringComparison.OrdinalIgnoreCase);
 
     private static bool LooksLikePhone(BluetoothLEDevice device)
     {
@@ -622,13 +661,14 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
 
     /// <summary>
     /// Removes the Windows-side bonds (BLE and Classic) of the given phones so
-    /// the phone can pair again while the HID service is published.
+    /// the phone can pair again while the HID service is published. Ids may be
+    /// LE or Classic device ids.
     /// </summary>
-    internal async Task<int> RemoveWindowsPairingsAsync(IReadOnlyCollection<string> leDeviceIds)
+    internal async Task<int> RemoveWindowsPairingsAsync(IReadOnlyCollection<string> deviceIds)
     {
         var removed = 0;
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var id in leDeviceIds)
+        foreach (var id in deviceIds)
         {
             try
             {
@@ -638,7 +678,8 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
                 {
                     var result = await information.Pairing.UnpairAsync();
                     DiagnosticLogger.Info("bluetooth", "windows_pairing_removed",
-                        ("transport", "le"), ("client", AppLog.Device(id)),
+                        ("transport", IsClassicDeviceId(id) ? "classic" : "le"),
+                        ("client", AppLog.Device(id)),
                         ("status", result.Status.ToString()));
                     if (result.Status is DeviceUnpairingResultStatus.Unpaired or
                         DeviceUnpairingResultStatus.AlreadyUnpaired) removed++;
@@ -647,7 +688,7 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
             catch (Exception error)
             {
                 DiagnosticLogger.Exception("bluetooth", "windows_pairing_remove_failed", error,
-                    ("transport", "le"));
+                    ("transport", IsClassicDeviceId(id) ? "classic" : "le"));
             }
             _phonesPairedBeforeAdvertising.TryRemove(id, out _);
             _phonePairingSeenAt.TryRemove(id, out _);
