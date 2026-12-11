@@ -41,7 +41,7 @@
                     <ControlTemplate TargetType="ListBoxItem">
                         <Border x:Name="Card" Background="{DynamicResource WorkspaceItemBrush}"
                                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                                CornerRadius="12" Padding="14">
+                                CornerRadius="8" Padding="12">
                             <ContentPresenter/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -2178,7 +2178,8 @@
         </Grid>
 
         <Grid x:Name="FooterPanel" Grid.Row="3" Margin="0,16,0,0">
-            <TextBlock Text="{DynamicResource FooterConnectivity}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10"/>
+            <TextBlock Text="{DynamicResource FooterConnectivity}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10"
+                       VerticalAlignment="Center" Margin="0,0,160,0" TextTrimming="CharacterEllipsis"/>
             <Button x:Name="VersionButton"
                     Content="{Binding VersionText, RelativeSource={RelativeSource AncestorType=Window}}"
                     Foreground="{DynamicResource MutedTextBrush}" Background="Transparent"

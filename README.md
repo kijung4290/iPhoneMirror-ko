@@ -9,6 +9,7 @@ Windows에서 iPhone/iPad 화면을 저지연 USB 유선 및 무선 AirPlay로 �
 - **원작 프로젝트**: [RayrenSX/iPhoneMirror](https://github.com/RayrenSX/iPhoneMirror)
 - **기반 버전**: `v1.8.3`
 - **라이선스**: [GNU General Public License v3.0 (GPL-3.0)](LICENSE)
+- **한국어판 제작**: parkjuim · 블로그 [blog.naver.com/parkjuim90](https://blog.naver.com/parkjuim90)
 
 본 저장소는 원작 오픈소스 프로젝트(`https://github.com/RayrenSX/iPhoneMirror`)의 공식 `v1.8.3` 소스코드를 기반으로 GPL-3.0 라이선스 조건에 따라 한국어 현지화 및 보안 강화 수정을 적용한 파생 프로젝트입니다.
 
@@ -23,6 +24,10 @@ Windows에서 iPhone/iPad 화면을 저지연 USB 유선 및 무선 AirPlay로 �
 - 네이티브 코어(`iPhoneMirror.Core.dll`) 반환 진단·오류 메시지 한국어 매핑
 - Windows 설치 마법사(`Inno Setup 6`, `Korean.isl`) 및 시작 메뉴 바로가기 한국어 적용
 - 앱 정보(About) 창, 하단 상태 줄, 설치 마법사에 원작 GitHub 출처 링크 명시
+
+### 화면 간소화
+- 카드·대화상자 그림자를 없애거나 줄이고, 버튼·입력칸·카드 모서리를 작게 다듬어 평평한 화면으로 정리
+- 앱 정보 창에 한국어판 제작자(parkjuim)와 블로그 바로가기 추가, 하단 상태 줄에 원작·제작자 표기
 
 ### 2. 보안 강화 (외부 불필요 통신 및 제3자 링크 제거)
 - **중국 제3자 GitHub 프록시 미러 115개 완전 제거** ([GitHubReleaseClient.cs](src/App/Updater/GitHubReleaseClient.cs))

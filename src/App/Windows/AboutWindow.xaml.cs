@@ -221,6 +221,9 @@ public partial class AboutWindow : Wpf.Ui.Controls.FluentWindow, INotifyProperty
     private void OnGitHubClick(object sender, RoutedEventArgs e) =>
         Open("https://github.com/RayrenSX/iPhoneMirror");
 
+    private void OnCreatorBlogClick(object sender, RoutedEventArgs e) =>
+        Open("https://blog.naver.com/parkjuim90");
+
     private void OnChangelogClick(object sender, RoutedEventArgs e)
     {
         var path = Path.Combine(AppContext.BaseDirectory, "CHANGELOG.md");

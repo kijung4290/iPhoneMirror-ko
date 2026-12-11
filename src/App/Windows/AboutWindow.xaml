@@ -91,6 +91,22 @@
                                             MinWidth="210"/>
                                 </StackPanel>
                             </Border>
+                            <Border Background="{DynamicResource PanelAltBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1" CornerRadius="10"
+                                    Padding="14,12" Margin="0,0,0,18">
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource CreatorTitle}"
+                                               Style="{StaticResource SubWindowSectionTitle}"/>
+                                    <TextBlock Text="{DynamicResource CreatorDescription}"
+                                               Style="{StaticResource SubWindowSubtitle}"
+                                               TextWrapping="Wrap" Margin="0,6,0,10"/>
+                                    <Button Content="{DynamicResource CreatorBlogButton}"
+                                            Click="OnCreatorBlogClick"
+                                            HorizontalAlignment="Left"
+                                            MinWidth="210"/>
+                                </StackPanel>
+                            </Border>
                             <TextBlock Text="{DynamicResource UpdateStatusTitle}"
                                        Style="{StaticResource SubWindowSectionTitle}"/>
                             <TextBlock Text="{Binding UpdateStatus}"

@@ -518,7 +518,7 @@
     <system:String x:Key="WirelessRuntimeIncompatible">무선 디코더 버전이 호환되지 않습니다. 최신 버전을 다시 설치하세요.</system:String>
     <system:String x:Key="WirelessRuntimeProbeTimedOut">무선 디코더 확인 시간이 초과되었습니다. 앱을 다시 시작한 뒤 시도하세요.</system:String>
     <system:String x:Key="WirelessRuntimeLoadFailedFormat">무선 디코더를 불러올 수 없습니다 (확인 코드 {0}). 최신 버전을 다시 설치하세요.</system:String>
-    <system:String x:Key="FooterConnectivity">로컬 USB / AirPlay (클라우드 중계 없음)  ·  원작 출처: github.com/RayrenSX/iPhoneMirror</system:String>
+    <system:String x:Key="FooterConnectivity">로컬 USB / AirPlay (클라우드 중계 없음)  ·  원작: RayrenSX/iPhoneMirror  ·  한국어판 제작: parkjuim (blog.naver.com/parkjuim90)</system:String>
     <system:String x:Key="MediaCastTitle">동영상 앱 캐스팅</system:String>
     <system:String x:Key="MediaCastDescription">동영상 앱의 전송(Cast) 버튼으로 보낸 영상을 수신합니다. 제어 센터의 화면 미러링과는 별도입니다.</system:String>
     <system:String x:Key="MediaCastReady">동영상 캐스팅 수신기 준비됨</system:String>
@@ -627,6 +627,9 @@
     <system:String x:Key="OriginalProjectSourceTitle">원작 프로젝트 출처</system:String>
     <system:String x:Key="OriginalProjectSourceDescription">이 한글 버전은 RayrenSX의 오픈소스 프로젝트 iPhoneMirror (GPL-3.0)를 바탕으로 제작되었습니다. 원작 GitHub 저장소: https://github.com/RayrenSX/iPhoneMirror</system:String>
     <system:String x:Key="OriginalProjectGitHubButton">원작 GitHub 열기 (RayrenSX/iPhoneMirror)</system:String>
+    <system:String x:Key="CreatorTitle">한국어판 제작</system:String>
+    <system:String x:Key="CreatorDescription">이 한국어판은 parkjuim이 번역하고 화면을 다듬었습니다. 블로그: blog.naver.com/parkjuim90</system:String>
+    <system:String x:Key="CreatorBlogButton">제작자 블로그 열기 (blog.naver.com/parkjuim90)</system:String>
     <system:String x:Key="UpdateStatusTitle">업데이트 상태</system:String>
     <system:String x:Key="UpdateStatusReady">오프라인 보안 강화 버전: 자동 업데이트 확인 및 외부 미러 프록시 접속이 완전히 제거되었습니다. 새 버전은 위 원작 GitHub 링크에서 직접 확인하세요.</system:String>
     <system:String x:Key="CheckForUpdates">자동 업데이트 비활성화됨</system:String>

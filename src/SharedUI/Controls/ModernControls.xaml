@@ -15,7 +15,7 @@
         <Setter Property="Background" Value="{DynamicResource AppBackgroundBrush}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="CornerRadius" Value="20"/>
+        <Setter Property="CornerRadius" Value="12"/>
         <Setter Property="SnapsToDevicePixels" Value="True"/>
     </Style>
 
@@ -23,12 +23,12 @@
         <Setter Property="Background" Value="{DynamicResource DialogSurfaceBrush}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="CornerRadius" Value="20"/>
+        <Setter Property="CornerRadius" Value="12"/>
         <Setter Property="Padding" Value="26"/>
         <Setter Property="Effect">
             <Setter.Value>
-                <DropShadowEffect BlurRadius="30" ShadowDepth="8" Direction="270"
-                                  Color="{DynamicResource CardShadowColor}" Opacity="0.24"/>
+                <DropShadowEffect BlurRadius="16" ShadowDepth="2" Direction="270"
+                                  Color="{DynamicResource CardShadowColor}" Opacity="0.18"/>
             </Setter.Value>
         </Setter>
     </Style>
@@ -278,7 +278,7 @@
         <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="CornerRadius" Value="16"/>
+        <Setter Property="CornerRadius" Value="10"/>
         <Setter Property="Padding" Value="18"/>
     </Style>
 
@@ -581,11 +581,7 @@
                     <Border x:Name="Card" Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="16" Padding="{TemplateBinding Padding}">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="18" ShadowDepth="3" Direction="270"
-                                              Color="{DynamicResource CardShadowColor}" Opacity="0.14"/>
-                        </Border.Effect>
+                            CornerRadius="10" Padding="{TemplateBinding Padding}">
                         <ContentPresenter/>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -596,15 +592,7 @@
                             </MultiTrigger.Conditions>
                             <Setter TargetName="Card" Property="Background"
                                     Value="{DynamicResource CardHoverBrush}"/>
-                            <Setter TargetName="Card" Property="Effect">
-                                <Setter.Value>
-                                    <DropShadowEffect BlurRadius="24" ShadowDepth="5" Direction="270"
-                                                      Color="{DynamicResource CardShadowColor}" Opacity="0.2"/>
-                                </Setter.Value>
-                            </Setter>
-                            <Setter Property="RenderTransform">
-                                <Setter.Value><TranslateTransform Y="-3"/></Setter.Value>
-                            </Setter>
+
                         </MultiTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

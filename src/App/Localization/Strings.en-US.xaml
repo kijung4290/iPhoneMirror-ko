@@ -518,7 +518,7 @@ Make sure the phone and computer are on the same local network and keep the devi
     <system:String x:Key="WirelessRuntimeIncompatible">The wireless decoder version is incompatible. Reinstall the latest version.</system:String>
     <system:String x:Key="WirelessRuntimeProbeTimedOut">The wireless decoder check timed out. Restart the application and try again.</system:String>
     <system:String x:Key="WirelessRuntimeLoadFailedFormat">The wireless decoder could not be loaded (check code {0}). Reinstall the latest version.</system:String>
-    <system:String x:Key="FooterConnectivity">Local USB / AirPlay; no cloud relay</system:String>
+    <system:String x:Key="FooterConnectivity">Local USB / AirPlay; no cloud relay  ·  Original: RayrenSX/iPhoneMirror  ·  Korean edition: parkjuim</system:String>
     <system:String x:Key="MediaCastTitle">Video app casting</system:String>
     <system:String x:Key="MediaCastDescription">Receives movies sent from a video app's Cast button. This is separate from Control Center Screen Mirroring.</system:String>
     <system:String x:Key="MediaCastReady">Video casting receiver ready</system:String>
@@ -627,6 +627,9 @@ Make sure the phone and computer are on the same local network and keep the devi
     <system:String x:Key="OriginalProjectSourceTitle">Original project source</system:String>
     <system:String x:Key="OriginalProjectSourceDescription">This Korean edition is based on RayrenSX's open-source project iPhoneMirror (GPL-3.0). Original GitHub repository: https://github.com/RayrenSX/iPhoneMirror</system:String>
     <system:String x:Key="OriginalProjectGitHubButton">Open original GitHub (RayrenSX/iPhoneMirror)</system:String>
+    <system:String x:Key="CreatorTitle">Korean edition</system:String>
+    <system:String x:Key="CreatorDescription">This Korean edition was translated and redesigned by parkjuim. Blog: blog.naver.com/parkjuim90</system:String>
+    <system:String x:Key="CreatorBlogButton">Open creator blog (blog.naver.com/parkjuim90)</system:String>
     <system:String x:Key="UpdateStatusTitle">Update status</system:String>
     <system:String x:Key="UpdateStatusReady">Check GitHub Releases for updates at any time.</system:String>
     <system:String x:Key="CheckForUpdates">Check for updates</system:String>

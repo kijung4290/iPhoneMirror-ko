@@ -518,7 +518,7 @@
     <system:String x:Key="WirelessRuntimeIncompatible">無線解碼元件版本不相容，請重新安裝最新版本。</system:String>
     <system:String x:Key="WirelessRuntimeProbeTimedOut">無線解碼元件檢查逾時，請重新啟動應用程式後重試。</system:String>
     <system:String x:Key="WirelessRuntimeLoadFailedFormat">無線解碼元件無法載入（檢查代碼 {0}），請重新安裝最新版本。</system:String>
-    <system:String x:Key="FooterConnectivity">本機 USB / AirPlay，無需雲端中轉</system:String>
+    <system:String x:Key="FooterConnectivity">本機 USB / AirPlay，無需雲端中轉  ·  原作：RayrenSX/iPhoneMirror  ·  韓文版製作：parkjuim</system:String>
     <system:String x:Key="MediaCastTitle">影片 App AirPlay 播放</system:String>
     <system:String x:Key="MediaCastDescription">接收影片 App 內「投放」按鈕發送的影片，不是控制中心的螢幕鏡像。</system:String>
     <system:String x:Key="MediaCastReady">影片 AirPlay 接收端已就緒</system:String>
@@ -627,6 +627,9 @@
     <system:String x:Key="OriginalProjectSourceTitle">原作項目來源</system:String>
     <system:String x:Key="OriginalProjectSourceDescription">此韓文版基於 RayrenSX 的開源項目 iPhoneMirror (GPL-3.0) 製作。原作 GitHub 儲存庫：https://github.com/RayrenSX/iPhoneMirror</system:String>
     <system:String x:Key="OriginalProjectGitHubButton">開啟原作 GitHub (RayrenSX/iPhoneMirror)</system:String>
+    <system:String x:Key="CreatorTitle">韓文版製作</system:String>
+    <system:String x:Key="CreatorDescription">此韓文版由 parkjuim 翻譯並重新設計介面。網誌：blog.naver.com/parkjuim90</system:String>
+    <system:String x:Key="CreatorBlogButton">開啟製作者網誌 (blog.naver.com/parkjuim90)</system:String>
     <system:String x:Key="UpdateStatusTitle">更新狀態</system:String>
     <system:String x:Key="UpdateStatusReady">可隨時檢查 GitHub Release 更新。</system:String>
     <system:String x:Key="CheckForUpdates">檢查更新</system:String>
