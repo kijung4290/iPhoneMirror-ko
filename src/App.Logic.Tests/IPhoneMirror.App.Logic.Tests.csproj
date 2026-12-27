@@ -17,6 +17,9 @@
     <Compile Include="..\App\Services\UsbDeviceRefreshPolicy.cs" Link="UsbDeviceRefreshPolicy.cs" />
     <Compile Include="..\App\Services\WifiSyncInsertionTracker.cs" Link="WifiSyncInsertionTracker.cs" />
     <Compile Include="..\App\Services\DeviceBindingManager.cs" Link="DeviceBindingManager.cs" />
+    <Compile Include="..\App\Services\CoreDeviceTouchProtocol.cs" Link="CoreDeviceTouchProtocol.cs" />
+    <Compile Include="..\App\Services\DirectUsbInputBridge.cs" Link="DirectUsbInputBridge.cs" />
+    <Compile Include="..\App\Services\BluetoothPairingDiagnostics.cs" Link="BluetoothPairingDiagnostics.cs" />
     <Compile Include="..\App\Services\CaptureShutdownCoordinator.cs" Link="CaptureShutdownCoordinator.cs" />
     <Compile Include="..\App\Services\DeviceSessionManager.cs" Link="DeviceSessionManager.cs" />
     <Compile Include="..\App\Services\SingleInstanceCoordinator.cs" Link="SingleInstanceCoordinator.cs" />

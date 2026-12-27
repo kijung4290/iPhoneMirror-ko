@@ -34,9 +34,9 @@ public partial class BluetoothConnectionWindow : Wpf.Ui.Controls.FluentWindow
         StepsText.Text =
             "1) 아이폰: 설정 → 손쉬운 사용 → 터치 → AssistiveTouch 켜기\n" +
             $"2) 아이폰: 설정 → Bluetooth에 이미 \"{_pcName}\"가 있으면 (i) → \"이 기기 지우기\"\n" +
-            $"3) 이 창을 연 상태에서 아이폰 설정 → Bluetooth → \"기타 기기\"의 \"{_pcName}\"를 아이폰에서 탭\n" +
-            "4) 아이폰과 Windows 양쪽에 뜨는 페어링 요청을 모두 \"페어링/연결\"로 수락\n" +
-            "5) 아래 상태가 모두 ✓가 되면 기기 선택 창이 자동으로 열립니다";
+            "3) PC: Windows 설정 → Bluetooth 창이 열려 있다면 닫아 두기 (열려 있으면 마우스 대신 일반 통화·음악용으로 붙을 수 있음)\n" +
+            $"4) 이 창을 연 상태에서 아이폰 설정 → 손쉬운 사용 → 터치 → AssistiveTouch → 기기 → Bluetooth 기기(또는 설정 → Bluetooth → 기타 기기)에서 \"{_pcName}\" 탭\n" +
+            "5) 아이폰과 Windows 양쪽에 뜨는 페어링 요청을 모두 \"페어링/연결\"로 수락하면 기기 선택 창이 자동으로 열립니다";
         Render(_last);
         _timer.Tick += async (_, _) => await PollAsync();
         Loaded += async (_, _) => { await PollAsync(); _timer.Start(); };
@@ -62,7 +62,11 @@ public partial class BluetoothConnectionWindow : Wpf.Ui.Controls.FluentWindow
             _last = await _diagnostics();
             if (!IsLoaded) return;
             Render(_last);
-            if (_last.SubscribedClientCount > 0 && !_autoAdvanced && !_selecting)
+            if (_last.SubscribedClientCount == 0)
+            {
+                _autoAdvanced = false;
+            }
+            else if (!_autoAdvanced && !_selecting)
             {
                 _autoAdvanced = true;
                 await SelectClientAsync();
@@ -96,6 +100,19 @@ public partial class BluetoothConnectionWindow : Wpf.Ui.Controls.FluentWindow
         HidText.Text = state.SubscribedClientCount > 0
             ? $"아이폰이 PC를 마우스로 인식했습니다 ({state.SubscribedClientCount}대)"
             : "아이폰이 PC를 마우스(HID)로 인식하기를 기다리는 중";
+
+        AdapterWarningPanel.Visibility = state.SubscribedClientCount == 0 &&
+            state.HasLimitedClassicSecureConnections
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if (AdapterWarningPanel.Visibility == Visibility.Visible)
+        {
+            AdapterWarningText.Text =
+                "현재 PC의 Bluetooth 어댑터는 Classic Secure Connections(CTKD)를 지원하지 않습니다. " +
+                "아이폰이 일반 통화·음악용(Classic)으로 먼저 연결되면 마우스(BLE HID)로 자동 전환되지 않을 수 있습니다.\n" +
+                "• Windows 설정 → Bluetooth 창을 닫고, 아이폰의 \"AssistiveTouch → 기기 → Bluetooth 기기\"에서 연결해 보세요.\n" +
+                "• 계속 통화·음악용으로만 연결된다면 Intel/Realtek Bluetooth 5.x 어댑터 또는 유선 제어를 사용해 주세요.";
+        }
 
         var stale = state.StalePairings(SubscriptionGrace);
         StalePanel.Visibility = stale.Count > 0 ? Visibility.Visible : Visibility.Collapsed;

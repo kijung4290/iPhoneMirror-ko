@@ -141,7 +141,9 @@ public partial class DeviceBindingWindow : Wpf.Ui.Controls.FluentWindow, INotify
         }
         var profileId = Profile.Id;
         var profileName = Profile.DisplayName;
-        var target = Profile.WiredIdentity?.Udid ?? Profile.AirPlayIdentity?.StableId;
+        var target = IsAirPlayCurrent && !IsWiredConnected
+            ? Profile.AirPlayIdentity?.StableId
+            : Profile.WiredIdentity?.Udid ?? Profile.AirPlayIdentity?.StableId;
         if (string.IsNullOrWhiteSpace(target))
         {
             MessageBox.Show(this, "먼저 이 프로필에 USB 또는 AirPlay 기기를 바인딩하세요.", "Bluetooth 연결",
@@ -170,8 +172,14 @@ public partial class DeviceBindingWindow : Wpf.Ui.Controls.FluentWindow, INotify
                 _viewModel.RemoveBluetoothWindowsPairingsAsync);
             if (!string.IsNullOrWhiteSpace(clientId))
             {
+                var subscribedClients = await _viewModel.GetReverseBluetoothClientsAsync();
+                var matchedClient = subscribedClients.FirstOrDefault(client =>
+                    string.Equals(client.Id, clientId, StringComparison.OrdinalIgnoreCase));
+                var clientName = string.IsNullOrWhiteSpace(matchedClient?.Name)
+                    ? clientId
+                    : matchedClient!.Name;
                 var result = _manager.Bind(profileId, DeviceIdentityType.Bluetooth, clientId,
-                    clientId, null, userConfirmed: true);
+                    clientName, null, userConfirmed: true);
                 if (result.Success)
                 {
                     SynchronizeProfiles();

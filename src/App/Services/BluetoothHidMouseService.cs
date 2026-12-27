@@ -30,10 +30,11 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
     private static readonly byte[] HidInformation = [0x11, 0x01, 0x00, 0x03];
     private static readonly byte[] DefaultProtocolMode = [0x01];
     private static readonly TimeSpan NotificationTimeout = TimeSpan.FromSeconds(2);
-    // A mouse report must never wait behind the Windows GATT stack long
-    // enough to become visible as cursor lag. A failed notification is safer
-    // than injecting movement the user made a moment ago.
-    private static readonly TimeSpan MouseNotificationTimeout = TimeSpan.FromMilliseconds(80);
+    // A native WinRT notification may outlive this managed watchdog. Keep a
+    // realistic BLE window so brief connection-interval jitter does not poison
+    // an otherwise healthy link, while still dropping stale motion quickly.
+    private static readonly TimeSpan MouseNotificationTimeout = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan MouseNotificationLogInterval = TimeSpan.FromSeconds(1);
     // Report 1 is keyboard and report 2 is mouse. Keeping both reports in one
     // HID service lets iOS expose pointer and keyboard input from one pairing.
     private static readonly byte[] ReportMap =
@@ -72,6 +73,7 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
         TimeSpan.FromMilliseconds(100);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly SemaphoreSlim _mouseNotificationTransportGate = new(1, 1);
     private readonly object _notificationChannelSync = new();
     private NotificationChannel _notificationChannel = new();
     private NotificationChannel _mouseNotificationChannel = new();
@@ -113,7 +115,10 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
     private int _advertisingStopRequested;
     private int _advertisingStartupInProgress;
     private int _disposed;
+    private long _lastMouseNotificationLogTimestamp;
     private DateTimeOffset? _advertisingStartedAt;
+    private BluetoothAdapterCapabilities _adapterCapabilities =
+        BluetoothAdapterCapabilities.Unknown;
     // LE phones that were already bonded with Windows when the HID service
     // was published. iOS caches the PC's GATT database at pairing time, so a
     // bond created before the HID service existed usually never subscribes.
@@ -205,14 +210,19 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
                     preferredClientId: preferredClientId).ConfigureAwait(false);
             }
             var adapter = await BluetoothAdapter.GetDefaultAsync();
-            if (adapter is null || !adapter.IsLowEnergySupported ||
-                !adapter.IsPeripheralRoleSupported)
+            _adapterCapabilities = CaptureAdapterCapabilities(adapter);
+            if (adapter is null || !adapter.IsLowEnergySupported)
             {
                 SetStatus("This Bluetooth adapter cannot act as a BLE peripheral.",
-                    "The Bluetooth adapter does not support peripheral mode.");
+                    "The Bluetooth adapter does not support Bluetooth Low Energy.");
                 return false;
             }
-            SetStatus("Bluetooth adapter supports BLE peripheral mode.", null);
+            // Some Windows Bluetooth drivers report IsPeripheralRoleSupported
+            // as false even though GattServiceProvider can advertise. Treat
+            // CreateAsync/StartAdvertising as the authoritative test.
+            SetStatus(adapter.IsPeripheralRoleSupported
+                ? "Bluetooth adapter supports BLE peripheral mode."
+                : "Trying BLE peripheral mode on this Bluetooth adapter.", null);
 
             if (_provider is null)
             {
@@ -261,7 +271,11 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
             DiagnosticLogger.Info("bluetooth", "hid_advertising_started",
                 ("status", (object?)_provider.AdvertisementStatus.ToString()),
                 ("paired_phones_before_start", (object?)_phonesPairedBeforeAdvertising.Count),
-                ("classic_only_phones", (object?)_phonesPairedBeforeAdvertising.Keys.Count(IsClassicDeviceId)));
+                ("classic_only_phones", (object?)_phonesPairedBeforeAdvertising.Keys.Count(IsClassicDeviceId)),
+                ("peripheral_supported", (object?)_adapterCapabilities.IsPeripheralRoleSupported),
+                ("le_sc", (object?)_adapterCapabilities.AreLowEnergySecureConnectionsSupported),
+                ("classic_sc", (object?)_adapterCapabilities.AreClassicSecureConnectionsSupported),
+                ("adv_offload", (object?)_adapterCapabilities.IsAdvertisementOffloadSupported));
             if (completed != _advertisingStarted.Task || !IsAdvertising)
             {
                 StopAndClearProviderState();
@@ -428,10 +442,13 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
                     completion?.TrySetException(new IOException(
                         "The selected Bluetooth HID client is not available."));
                     // NotifyValueAsync may continue in the Windows Bluetooth
-                    // stack after its await is cancelled. Never submit another
-                    // packet in that state: doing so creates several stale
-                    // operations that are delivered seconds later as pointer
-                    // drift. The next explicit reconnect starts a fresh pump.
+                    // stack after its await times out. Drop stale motion so
+                    // delayed packets cannot replay as pointer drift, but if
+                    // a button release just failed while the link is still up,
+                    // schedule one brief release retry so iOS never stays stuck
+                    // holding a click.
+                    var retryRelease = reportId == 2 && report.Length > 0 && report[0] == 0 &&
+                        IsConnected && Volatile.Read(ref _transportFailed) == 0;
                     lock (_mousePumpSync)
                     {
                         _pendingMouseReport = null;
@@ -439,6 +456,8 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
                         _mousePriorityReports.Clear();
                         _mousePumpRunning = false;
                     }
+                    if (retryRelease)
+                        _ = RetryMouseButtonReleaseAsync();
                     return;
                 }
 
@@ -570,9 +589,32 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
         foreach (var id in _phonePairingSeenAt.Keys)
             if (!pairedIds.Contains(id)) _phonePairingSeenAt.TryRemove(id, out _);
 
+        var adapterCapabilities = _adapterCapabilities;
+        if (!adapterCapabilities.IsPresent)
+        {
+            try
+            {
+                adapterCapabilities = CaptureAdapterCapabilities(
+                    await BluetoothAdapter.GetDefaultAsync());
+                _adapterCapabilities = adapterCapabilities;
+            }
+            catch { }
+        }
+
         return new BluetoothPairingDiagnostics(IsAdvertising, _advertisingStartedAt,
-            subscribed.Length, phones);
+            subscribed.Length, phones, adapterCapabilities);
     }
+
+    private static BluetoothAdapterCapabilities CaptureAdapterCapabilities(
+        BluetoothAdapter? adapter) => adapter is null
+        ? BluetoothAdapterCapabilities.Unknown
+        : new BluetoothAdapterCapabilities(
+            IsPresent: true,
+            IsLowEnergySupported: adapter.IsLowEnergySupported,
+            IsPeripheralRoleSupported: adapter.IsPeripheralRoleSupported,
+            AreLowEnergySecureConnectionsSupported: adapter.AreLowEnergySecureConnectionsSupported,
+            AreClassicSecureConnectionsSupported: adapter.AreClassicSecureConnectionsSupported,
+            IsAdvertisementOffloadSupported: adapter.IsAdvertisementOffloadSupported);
 
     private async Task SnapshotPairedPhonesAsync()
     {
@@ -916,13 +958,17 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
         var parameters = new GattLocalCharacteristicParameters
         {
             CharacteristicProperties = properties,
-            StaticValue = CryptographicBuffer.CreateFromByteArray(value),
+            // Do not set StaticValue on readable characteristics that register
+            // ReadRequested handlers: WinRT serves StaticValue directly and
+            // bypasses ReadRequested, breaking dynamic ProtocolMode / wheel
+            // multiplier reads and hid_gatt_read diagnostics.
             ReadProtectionLevel = properties.HasFlag(GattCharacteristicProperties.Read)
                 ? GattProtectionLevel.EncryptionRequired : GattProtectionLevel.Plain,
             WriteProtectionLevel = properties.HasFlag(GattCharacteristicProperties.Write) ||
                 properties.HasFlag(GattCharacteristicProperties.WriteWithoutResponse)
                 ? GattProtectionLevel.EncryptionRequired : GattProtectionLevel.Plain,
         };
+        _ = value;
         var result = await service.CreateCharacteristicAsync(uuid, parameters);
         if (result.Error != BluetoothError.Success || result.Characteristic is null)
             throw new InvalidOperationException($"Could not create HID characteristic {uuid}: {result.Error}");
@@ -1043,10 +1089,33 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
             !IsCurrentRouteForClient(expectedDeviceUdid, expectedGeneration,
                 expectedClientId)) return false;
         NotificationChannel channel;
+        var isMouse = reportId == 2;
         lock (_notificationChannelSync)
         {
-            channel = reportId == 2 ? _mouseNotificationChannel : _notificationChannel;
+            channel = isMouse ? _mouseNotificationChannel : _notificationChannel;
             channel.Enter();
+        }
+        bool CheckNotificationResult(GattClientNotificationResult result)
+        {
+            if (NotificationSucceeded(result.Status, result.BytesSent, report.Length,
+                    result.ProtocolError))
+                return true;
+            var failure = new IOException(
+                $"Bluetooth HID notification failed: status={result.Status}, bytes={result.BytesSent}/{report.Length}, protocol_error={result.ProtocolError}.");
+            if (isMouse)
+            {
+                LogMouseNotificationIssue("mouse_notification_failed",
+                    result.Status.ToString(), result.BytesSent, report.Length, result.ProtocolError);
+                if (!channel.Cancellation.IsCancellationRequested &&
+                    result.Status is GattCommunicationStatus.Unreachable or
+                        GattCommunicationStatus.AccessDenied)
+                    MarkNotificationFailure(channel, failure);
+            }
+            else if (!channel.Cancellation.IsCancellationRequested)
+            {
+                MarkNotificationFailure(channel, failure);
+            }
+            return false;
         }
         try
         {
@@ -1056,8 +1125,11 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
             bool acquired;
             try
             {
-                acquired = await channel.Gate.WaitAsync(timeout,
-                    channel.Cancellation.Token).ConfigureAwait(false);
+                acquired = isMouse
+                    ? await _mouseNotificationTransportGate.WaitAsync(timeout,
+                        channel.Cancellation.Token).ConfigureAwait(false)
+                    : await channel.Gate.WaitAsync(timeout,
+                        channel.Cancellation.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -1065,22 +1137,50 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
             }
             if (!acquired)
             {
-                MarkNotificationFailure(channel,
-                    new TimeoutException("The Bluetooth HID notification gate timed out."));
+                if (isMouse)
+                {
+                    LogMouseNotificationIssue("mouse_notification_gate_timeout",
+                        "GateTimeout", 0, report.Length, null);
+                }
+                else
+                {
+                    MarkNotificationFailure(channel,
+                        new TimeoutException("The Bluetooth HID notification gate timed out."));
+                }
                 return false;
             }
+            var gateReleased = false;
             try
             {
                 if (!IsCurrentRouteForClient(expectedDeviceUdid, expectedGeneration,
                         expectedClientId)) return false;
+                if (isMouse)
+                {
+                    // Do not cancel the native WinRT mouse notification directly;
+                    // retain the single transport slot until the native operation
+                    // actually completes so delayed packets never overlap newer ones.
+                    var notifyTask = characteristic.NotifyValueAsync(buffer, targetClient).AsTask();
+                    if (!await WaitForMouseNotificationAsync(notifyTask, timeout,
+                            channel.Cancellation.Token).ConfigureAwait(false))
+                    {
+                        gateReleased = true;
+                        _ = ReleaseMouseNotificationGateAsync(notifyTask);
+                        if (!channel.Cancellation.IsCancellationRequested)
+                            LogMouseNotificationIssue("mouse_notification_timeout",
+                                "Timeout", 0, report.Length, null);
+                        return false;
+                    }
+                    var mouseResult = await notifyTask.ConfigureAwait(false);
+                    return CheckNotificationResult(mouseResult);
+                }
                 using var notificationTimeout = CancellationTokenSource.CreateLinkedTokenSource(
                     channel.Cancellation.Token);
                 notificationTimeout.CancelAfter(timeout);
                 try
                 {
-                    await characteristic.NotifyValueAsync(buffer, targetClient)
+                    var result = await characteristic.NotifyValueAsync(buffer, targetClient)
                         .AsTask(notificationTimeout.Token).ConfigureAwait(false);
-                    return true;
+                    return CheckNotificationResult(result);
                 }
                 catch (OperationCanceledException) when (notificationTimeout.IsCancellationRequested)
                 {
@@ -1092,7 +1192,11 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
             }
             finally
             {
-                channel.Gate.Release();
+                if (!gateReleased)
+                {
+                    if (isMouse) _mouseNotificationTransportGate.Release();
+                    else channel.Gate.Release();
+                }
             }
         }
         catch (Exception error)
@@ -1102,6 +1206,58 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
             return false;
         }
         finally { channel.Exit(); }
+    }
+
+    internal static bool NotificationSucceeded(GattCommunicationStatus status, ushort bytesSent,
+        int expectedBytes, byte? protocolError = null) =>
+        status == GattCommunicationStatus.Success && protocolError is null &&
+        bytesSent == expectedBytes;
+
+    private static async Task<bool> WaitForMouseNotificationAsync(Task notification,
+        TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await notification.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (TimeoutException) when (!notification.IsCompleted) { return false; }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return false; }
+    }
+
+    private async Task ReleaseMouseNotificationGateAsync(Task notifyTask)
+    {
+        try { await notifyTask.ConfigureAwait(false); }
+        catch (Exception) { }
+        finally
+        {
+            try { _mouseNotificationTransportGate.Release(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
+    private async Task RetryMouseButtonReleaseAsync()
+    {
+        try
+        {
+            await Task.Delay(20).ConfigureAwait(false);
+            if (!IsConnected || Volatile.Read(ref _transportFailed) != 0) return;
+            _ = await SendReportAsync(2, new byte[6]).ConfigureAwait(false);
+        }
+        catch { }
+    }
+
+    private void LogMouseNotificationIssue(string eventName, string status,
+        int bytesSent, int expectedBytes, byte? protocolError)
+    {
+        var now = Stopwatch.GetTimestamp();
+        var last = Interlocked.Read(ref _lastMouseNotificationLogTimestamp);
+        if (last != 0 && (now - last) * 1000.0 / Stopwatch.Frequency <
+                MouseNotificationLogInterval.TotalMilliseconds) return;
+        Interlocked.Exchange(ref _lastMouseNotificationLogTimestamp, now);
+        DiagnosticLogger.ReverseControlWarning("bluetooth", eventName,
+            ("status", status), ("bytes", $"{bytesSent}/{expectedBytes}"),
+            ("protocol_error", protocolError));
     }
 
     private bool IsCurrentRouteForClient(string deviceUdid, int generation,
@@ -1319,11 +1475,10 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
                             : "The selected Bluetooth client is connected; waiting for its HID mouse report."
                         : "Bluetooth HID control is advertising; waiting for a client.",
                 null);
-            var targetDeviceUdid = Volatile.Read(ref _targetDeviceUdid);
-            var routeGeneration = Volatile.Read(ref _routeGeneration);
-            if (targetDeviceUdid is not null)
-                await SendInitialReportsAsync(targetDeviceUdid, routeGeneration)
-                    .ConfigureAwait(false);
+            // Do not probe a freshly subscribed iPhone with synthetic zero
+            // notifications: iOS/Windows may still be completing GATT CCCD
+            // setup when this callback runs, and a premature notification
+            // timeout would poison a healthy connection.
         }
         catch (Exception error)
         {
@@ -1428,8 +1583,13 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
         try
         {
             if (generation != Volatile.Read(ref _routeGeneration)) return;
-            Volatile.Write(ref _targetClientId,
-                _clientRoutes.Refresh(clients, targetName, _preferredClientId));
+            var refreshedClientId = _clientRoutes.Refresh(clients, targetName, _preferredClientId);
+            if (!string.Equals(refreshedClientId, _targetClientId,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                AdvanceRouteGeneration();
+                Volatile.Write(ref _targetClientId, refreshedClientId);
+            }
         }
         finally
         {
@@ -1590,6 +1750,7 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
         foreach (var session in _clientSessions.Values)
             session.SessionStatusChanged -= OnGattSessionStatusChanged;
         _clientSessions.Clear();
+        _clientConnectedAt.Clear();
     }
 
     private ClientState GetClientState(string clientId) =>
@@ -1618,15 +1779,6 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
         ReferenceEquals(characteristic, _navigationReport) ? "HID navigation-control report" :
         "HID keyboard report";
 
-    private async Task SendInitialReportsAsync(string targetDeviceUdid,
-        int routeGeneration)
-    {
-        await SendReportAsync(2, new byte[6], targetDeviceUdid, routeGeneration)
-            .ConfigureAwait(false);
-        await SendReportAsync(1, new byte[8], targetDeviceUdid, routeGeneration)
-            .ConfigureAwait(false);
-    }
-
     private void OnProtocolModeWriteRequested(GattLocalCharacteristic sender,
         GattWriteRequestedEventArgs args) => _ = RunGattCallbackAsync(
         () => args.GetDeferral(), async () =>
@@ -1642,21 +1794,7 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
                     {
                         var id = args.Session?.DeviceId?.Id;
                         if (!string.IsNullOrWhiteSpace(id))
-                        {
                             GetClientState(id).ProtocolMode = mode;
-                            if (string.Equals(id, Volatile.Read(ref _targetClientId),
-                                    StringComparison.OrdinalIgnoreCase))
-                            {
-                                var targetDeviceUdid = Volatile.Read(ref _targetDeviceUdid);
-                                if (targetDeviceUdid is not null)
-                                {
-                                    var routeGeneration =
-                                        Volatile.Read(ref _routeGeneration);
-                                    TrackClientRefresh(() => SendInitialReportsAsync(
-                                        targetDeviceUdid, routeGeneration));
-                                }
-                            }
-                        }
                     }
                 }
                 request.Respond();
@@ -1788,6 +1926,7 @@ internal sealed class BluetoothHidMouseService : IAsyncDisposable
         try { StopAndClearProviderState(); }
         finally { _gate.Release(); }
         RetireNotificationChannel();
+        _mouseNotificationTransportGate.Dispose();
         _clientRefreshGate.Dispose();
         _targetClientGate.Dispose();
         _gate.Dispose();

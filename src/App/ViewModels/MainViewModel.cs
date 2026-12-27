@@ -414,7 +414,8 @@ internal sealed class MainViewModel : INotifyPropertyChanged
     private bool CanEnableBluetoothControlFor(string? deviceUdid) =>
         !_bluetoothControlEnabled && !_bluetoothControlStarting &&
         !_bluetoothControlStopping && !IsBusy &&
-        !_usbControlEnabled && !_usbControlStarting && !_usbControlStopping &&
+        !_usbControlEnabled && !_wirelessControlEnabled &&
+        !_usbControlStarting && !_usbControlStopping &&
         !string.IsNullOrWhiteSpace(deviceUdid) &&
         _sessions.TryGet(deviceUdid, out var session) && IsSessionPresentable(session);
 
@@ -1440,7 +1441,10 @@ internal sealed class MainViewModel : INotifyPropertyChanged
             DiagnosticLogger.ReverseControl("bluetooth", "start_complete",
                 ("advertising", _bluetoothControl.IsAdvertising),
                 ("connected", _bluetoothControlConnected));
-            await EnsureBluetoothControlBindingAsync();
+            // Do not await binding polling on the start-command path: keeping
+            // _bluetoothControlStarting true while waiting for a phone locks
+            // the toolbar in "준비 중..." and disables stopping/toggling.
+            _ = EnsureBluetoothControlBindingAsync();
         }
         catch (OperationCanceledException)
         {
@@ -1472,6 +1476,8 @@ internal sealed class MainViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(CanStartBluetoothControl));
             OnPropertyChanged(nameof(CanStopBluetoothControl));
             OnPropertyChanged(nameof(CanToggleBluetoothControl));
+            OnPropertyChanged(nameof(BluetoothToolbarText));
+            OnPropertyChanged(nameof(ControlBannerText));
             StartBluetoothControlCommand.NotifyCanExecuteChanged();
             StopBluetoothControlCommand.NotifyCanExecuteChanged();
             ToggleBluetoothControlCommand.NotifyCanExecuteChanged();
@@ -1482,7 +1488,7 @@ internal sealed class MainViewModel : INotifyPropertyChanged
     private bool CanStartReverseBluetoothPeripheral =>
         !_bluetoothControlEnabled && !_bluetoothControlStarting &&
         !_bluetoothControlStopping && !IsBusy && !_usbControlEnabled &&
-        !_usbControlStarting && !_usbControlStopping;
+        !_wirelessControlEnabled && !_usbControlStarting && !_usbControlStopping;
 
     internal bool IsBluetoothReverseControlEnabled => _bluetoothControlEnabled;
     internal bool IsBluetoothPeripheralAdvertising => _bluetoothControl.IsAdvertising;
@@ -1502,7 +1508,7 @@ internal sealed class MainViewModel : INotifyPropertyChanged
         return _bluetoothControl.IsAdvertising;
     }
     internal Task StopBluetoothPeripheralConfigurationAsync() =>
-        DisableBluetoothControlAsync();
+        _reverseControlSetupActive ? DisableBluetoothControlAsync() : Task.CompletedTask;
     internal Task<BluetoothPairingDiagnostics> GetBluetoothPairingDiagnosticsAsync() =>
         _bluetoothControl.GetPairingDiagnosticsAsync();
     internal Task<int> RemoveBluetoothWindowsPairingsAsync(IReadOnlyCollection<string> deviceIds) =>
@@ -1555,15 +1561,30 @@ internal sealed class MainViewModel : INotifyPropertyChanged
         return _identityResolver.ResolveProfile(device).Profile?.BluetoothIdentity?.StableId;
     }
 
-    private bool SaveBluetoothControlBinding(string udid, string clientId)
+    private bool SaveBluetoothControlBinding(string udid, string clientId,
+        string? clientName = null)
     {
         var device = Devices.FirstOrDefault(d => DeviceViewModel.UdidEquals(d.Udid, udid));
         var profile = _identityResolver.ResolveProfile(device).Profile;
+        if (profile is null && device is not null)
+        {
+            // AirPlay devices do not auto-create a profile before opening the
+            // Device Binder. Create a profile for the actively mirrored device
+            // so toolbar Bluetooth binding does not fail silently and block input.
+            var created = _reverseBindings.CreateProfileFromIdentity(
+                device.DisplayName,
+                device.IsWireless ? DeviceIdentityType.AirPlay : DeviceIdentityType.Wired,
+                device.Udid,
+                new DeviceFingerprint(device.ProductType, device.ModelDisplay, null, null,
+                    device.OsVersion));
+            profile = created.Profile ?? _identityResolver.ResolveProfile(device).Profile;
+        }
         if (profile is null) return false;
         // Choosing a Bluetooth client is explicit user confirmation. Bluetooth
         // itself has no model fingerprint to compare against the profile.
+        var friendlyName = string.IsNullOrWhiteSpace(clientName) ? clientId : clientName.Trim();
         return _reverseBindings.Bind(profile.Id, DeviceIdentityType.Bluetooth, clientId,
-            clientId, null, userConfirmed: true).Success;
+            friendlyName, null, userConfirmed: true).Success;
     }
 
     private async Task EnsureBluetoothControlBindingAsync()
@@ -1586,16 +1607,18 @@ internal sealed class MainViewModel : INotifyPropertyChanged
                 return;
             }
 
-            IReadOnlyList<BluetoothClientInfo> clients;
-            do
+            IReadOnlyList<BluetoothClientInfo> clients = [];
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            while (_bluetoothControlEnabled &&
+                DeviceViewModel.UdidEquals(_bluetoothControlDeviceUdid, targetUdid))
             {
                 clients = await _bluetoothControl.GetSubscribedClientInfosAsync();
-                if (clients.Count != 0) break;
-                await Task.Delay(500);
+                if (clients.Count != 0 || DateTime.UtcNow >= deadline) break;
+                await Task.Delay(500, _shutdownCancellation.Token);
             }
-            while (_bluetoothControlEnabled &&
-                DeviceViewModel.UdidEquals(_bluetoothControlDeviceUdid, targetUdid));
-            if (clients.Count == 0) return;
+            if (clients.Count == 0 || !_bluetoothControlEnabled ||
+                !DeviceViewModel.UdidEquals(_bluetoothControlDeviceUdid, targetUdid))
+                return;
             if (savedBinding is not null && clients.Any(client =>
                     string.Equals(client.Id, savedBinding,
                         StringComparison.OrdinalIgnoreCase)))
@@ -1626,12 +1649,25 @@ internal sealed class MainViewModel : INotifyPropertyChanged
                     _bluetoothControl.TargetClientId,
                     RefreshBluetoothBindingClientsAsync,
                     UnbindBluetoothControlBinding));
-            if (string.IsNullOrWhiteSpace(selected) ||
-                !await _bluetoothControl.BindTargetClientAsync(selected)) return;
-            if (!SaveBluetoothControlBinding(targetUdid, selected))
+            if (string.IsNullOrWhiteSpace(selected))
             {
+                _bluetoothBindingPromptedTargets.Remove(targetUdid);
+                return;
+            }
+            if (!await _bluetoothControl.BindTargetClientAsync(selected))
+            {
+                _bluetoothBindingPromptedTargets.Remove(targetUdid);
+                return;
+            }
+            var selectedClient = clients.FirstOrDefault(client =>
+                string.Equals(client.Id, selected, StringComparison.OrdinalIgnoreCase));
+            if (!SaveBluetoothControlBinding(targetUdid, selected, selectedClient?.DisplayName))
+            {
+                _bluetoothBindingPromptedTargets.Remove(targetUdid);
                 AddDiagnosticLog(AppLog.Event("bluetooth_control_binding_save_failed",
                     ("device", AppLog.Device(targetUdid))));
+                ShowReverseControlError("블루투스",
+                    "블루투스 기기 바인딩을 저장하지 못했습니다. [기기 바인더]에서 기기 프로필을 확인한 뒤 다시 시도해 주세요.");
                 return;
             }
             _bluetoothControlConnected = _bluetoothControl.IsTargetClientConnected;
@@ -1639,6 +1675,9 @@ internal sealed class MainViewModel : INotifyPropertyChanged
             NotifyBluetoothControlStateChanged();
             if (_bluetoothControlConnected)
                 await CompleteBluetoothConnectionAsync();
+        }
+        catch (OperationCanceledException) when (_shutdownCancellation.IsCancellationRequested)
+        {
         }
         finally
         {
@@ -1881,6 +1920,7 @@ internal sealed class MainViewModel : INotifyPropertyChanged
         var boundUdid = device is null ? null : _identityResolver.Resolve(device).AppleUdid;
         if (device is null || string.IsNullOrWhiteSpace(boundUdid) || !CanEnableWirelessControlFor(device)) return;
         if (!ConfirmReverseControlPrerequisites(wireless: true)) return;
+        if (_bluetoothControlEnabled) await DisableBluetoothControlAsync();
         _usbControlStarting = true;
         _usbControlStatus = "무선 역방향 제어 브리지 연결 중";
         DiagnosticLogger.ReverseControl("wireless", "start_begin",
@@ -2349,12 +2389,16 @@ internal sealed class MainViewModel : INotifyPropertyChanged
             await EnableBluetoothControlAsync();
             return;
         }
-        if (!_bluetoothControlInputEnabled)
+        // Resume input only when the bound client is already connected; when
+        // still waiting for connection, toggling must stop advertising on the
+        // first click to match the "대기 중 (끄기)" toolbar action.
+        if (_bluetoothControlConnected && !_bluetoothControlInputEnabled &&
+            GetBluetoothControlBinding(_bluetoothControlDeviceUdid ?? string.Empty) is not null)
         {
             _reverseControlSetupActive = false;
             _bluetoothControlInputEnabled = true;
             NotifyBluetoothControlStateChanged();
-            if (_bluetoothControlConnected) await CompleteBluetoothConnectionAsync();
+            await CompleteBluetoothConnectionAsync();
             return;
         }
         await DisableBluetoothControlAsync();
@@ -3178,7 +3222,11 @@ internal sealed class MainViewModel : INotifyPropertyChanged
 
     private void NotifyCaptureSessionChanged()
     {
-        if (!_disposed && _bluetoothControlEnabled && !HasBluetoothControlTargetSession)
+        // Pairing advertises without an active control session and is owned by
+        // the binding dialog. A restarting or absent mirror session must not
+        // tear down the GATT HID service mid-pairing.
+        if (!_disposed && _bluetoothControlEnabled && !_reverseControlSetupActive &&
+            !HasBluetoothControlTargetSession)
             _ = StopBluetoothControlAsync();
         OnPropertyChanged(nameof(CurrentSessionHandle));
         OnPropertyChanged(nameof(HasCaptureSession));

@@ -1269,6 +1269,55 @@ Equal(true,
         StringComparison.Ordinal),
     "Bluetooth app switching uses the dedicated iOS Consumer Control usage while Back remains unavailable");
 Equal(true,
+    !bluetoothHidCode.Contains("SendInitialReportsAsync", StringComparison.Ordinal) &&
+    !bluetoothHidCode.Contains("StaticValue = CryptographicBuffer.CreateFromByteArray(value)",
+        StringComparison.Ordinal) &&
+    bluetoothHidCode.Contains("NotificationSucceeded(result.Status, result.BytesSent",
+        StringComparison.Ordinal) &&
+    bluetoothHidCode.Contains("_mouseNotificationTransportGate",
+        StringComparison.Ordinal) &&
+    !bluetoothHidCode.Contains("!adapter.IsPeripheralRoleSupported)",
+        StringComparison.Ordinal),
+    "Bluetooth HID avoids premature subscription probes, serves dynamic GATT reads, validates notification results, and lets StartAdvertising test peripheral support");
+Equal(true,
+    mainViewModelSource.Contains("!_reverseControlSetupActive &&\r\n            !HasBluetoothControlTargetSession",
+        StringComparison.Ordinal) ||
+    mainViewModelSource.Contains("!_reverseControlSetupActive &&\n            !HasBluetoothControlTargetSession",
+        StringComparison.Ordinal),
+    "capture session changes do not tear down Bluetooth HID advertising during binder pairing setup");
+Equal(true,
+    mainViewModelSource.Contains("_ = EnsureBluetoothControlBindingAsync();",
+        StringComparison.Ordinal) &&
+    !mainViewModelSource.Contains("await EnsureBluetoothControlBindingAsync();",
+        StringComparison.Ordinal) &&
+    mainViewModelSource.Contains("OnPropertyChanged(nameof(BluetoothToolbarText));",
+        StringComparison.Ordinal) &&
+    mainViewModelSource.Contains("CreateProfileFromIdentity(",
+        StringComparison.Ordinal) &&
+    mainViewModelSource.Contains("_bluetoothControlConnected && !_bluetoothControlInputEnabled &&",
+        StringComparison.Ordinal) &&
+    mainViewModelSource.Contains("!_usbControlEnabled && !_wirelessControlEnabled &&",
+        StringComparison.Ordinal),
+    "Bluetooth control startup releases the toolbar state immediately, auto-creates a binding profile if missing, toggles off on one click while waiting, and excludes active wireless control");
+var limitedAdapterDiagnostics = new BluetoothPairingDiagnostics(
+    IsAdvertising: true,
+    AdvertisingStartedAt: DateTimeOffset.UtcNow,
+    SubscribedClientCount: 0,
+    PairedPhones:
+    [
+        new BluetoothPhonePairing("BTHENUM\\DEV_TEST", "iPhone", true,
+            PairedBeforeAdvertising: true, IsHidSubscribed: false,
+            FirstSeenAt: DateTimeOffset.UtcNow, IsClassicOnly: true),
+    ],
+    Adapter: new BluetoothAdapterCapabilities(true, true, true, true, false, false));
+Equal(true, limitedAdapterDiagnostics.HasLimitedClassicSecureConnections,
+    "Bluetooth pairing diagnostics detects adapters without Classic Secure Connections (CTKD)");
+Equal(1, limitedAdapterDiagnostics.StalePairings(TimeSpan.FromSeconds(20)).Count,
+    "Bluetooth pairing diagnostics flags Classic-only phone pairings as stale");
+Equal(0, (limitedAdapterDiagnostics with { SubscribedClientCount = 1 })
+    .StalePairings(TimeSpan.FromSeconds(20)).Count,
+    "Bluetooth pairing diagnostics clears stale warnings once a HID client subscribes");
+Equal(true,
     mainWindowCode.Contains("if (_bossKeyHidden ||",
         StringComparison.Ordinal) &&
     mainWindowCode.Contains("ApplyBluetoothControlInputState",
