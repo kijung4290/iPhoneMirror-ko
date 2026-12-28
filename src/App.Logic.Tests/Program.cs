@@ -36,6 +36,29 @@ static void Equal<T>(T expected, T actual, string name)
         throw new InvalidOperationException($"{name}: expected {expected}, got {actual}");
 }
 
+foreach (var (scan, mask, shift) in new[] { (42, 2, 225), (54, 32, 229) })
+{
+    var hid = new HidKeyboardState();
+    foreach (var (letter, code) in new[] { ('R', 21), ('E', 8), ('Q', 20), ('T', 23), ('W', 26) })
+    {
+        hid.Update(0x10, scan, true);
+        hid.Update(letter, 0, true);
+        Equal(mask, (int)hid.Modifiers, $"Shift+{letter} modifier");
+        Equal(code, (int)hid.Keys.Single(), $"Shift+{letter} usage");
+        Equal(true, hid.UsbKeys.SequenceEqual(new byte[] { (byte)shift, (byte)code }), "USB chord");
+        hid.Update(0x10, scan, false);
+        Equal(0, (int)hid.Modifiers, "Shift released first");
+        hid.Update(letter, 0, false);
+        Equal(0, hid.UsbKeys.Length, "all keys released");
+    }
+    hid.Update(0xA0, 0, true);
+    hid.Update(0xA1, 0, true);
+    hid.Update(0x10, scan, false);
+    Equal(34 - mask, (int)hid.Modifiers, "opposite Shift stays down");
+    hid.Clear();
+    Equal(0, (int)hid.Modifiers, "reset modifiers");
+}
+
 static void Sequence(IEnumerable<string> expected, IEnumerable<string> actual, string name)
 {
     if (!expected.SequenceEqual(actual, StringComparer.OrdinalIgnoreCase))

@@ -209,9 +209,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private byte _controlButtons;
     private double _controlRemainderX;
     private double _controlRemainderY;
-    private readonly HashSet<byte> _controlKeyboardUsages = [];
-    private readonly HashSet<int> _controlModifierKeys = [];
-    private byte _controlKeyboardModifiers;
+    private readonly HidKeyboardState _keyboardState = new();
     private int _cursorHideCount;
     private nint _activeControlWindow;
     private string? _activeControlUdid;
@@ -1140,9 +1138,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (TryHandlePageShortcutKey(e)) return;
             if (e.Kind == Controls.PreviewKeyboardKind.Reset)
             {
-                _controlKeyboardUsages.Clear();
-                _controlModifierKeys.Clear();
-                _controlKeyboardModifiers = 0;
+                _keyboardState.Clear();
                 if (bluetoothTargetActive) await _viewModel.SendBluetoothKeyboardAsync(0, []);
                 if (usbTargetActive) await _viewModel.SendUsbKeyboardAsync([]);
                 return;
@@ -1152,28 +1148,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             // independent preview owns the route.  Keep the normal key-message
             // fallback alive; the pressed-key set makes duplicate down/up
             // notifications idempotent.
-            if (!TryMapVirtualKey(e.VirtualKey, out var usage, out var modifier)) return;
-            if (e.Kind == Controls.PreviewKeyboardKind.Down)
-            {
-                if (modifier != 0) _controlModifierKeys.Add(
-                    ModifierKeyIdentity(e.VirtualKey, e.ScanCode));
-                else if (usage != 0) _controlKeyboardUsages.Add(usage);
-            }
-            else
-            {
-                if (modifier != 0) _controlModifierKeys.Remove(
-                    ModifierKeyIdentity(e.VirtualKey, e.ScanCode));
-                else if (usage != 0) _controlKeyboardUsages.Remove(usage);
-            }
-            _controlKeyboardModifiers = ModifierMask(_controlModifierKeys);
-            var usages = _controlKeyboardUsages.ToArray();
+            if (!_keyboardState.Update(e.VirtualKey, e.ScanCode,
+                e.Kind == Controls.PreviewKeyboardKind.Down)) return;
             if (bluetoothTargetActive)
-                await _viewModel.SendBluetoothKeyboardAsync(_controlKeyboardModifiers, usages);
+                await _viewModel.SendBluetoothKeyboardAsync(_keyboardState.Modifiers, _keyboardState.Keys);
             if (usbTargetActive)
-            {
-                var usbUsages = usages.Concat(ModifierUsages(_controlModifierKeys)).ToArray();
-                await _viewModel.SendUsbKeyboardAsync(usbUsages);
-            }
+                await _viewModel.SendUsbKeyboardAsync(_keyboardState.UsbKeys);
         }
         catch (Exception error)
         {
@@ -1186,54 +1166,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             _bluetoothRouteGate.Release();
         }
-    }
-
-    private static IEnumerable<byte> ModifierUsages(IEnumerable<int> modifierKeys) =>
-        modifierKeys.Select(key => key switch
-        {
-            0xA0 or 0xA1 => (byte)(0xE0 + (key - 0xA0)),
-            0xA2 or 0xA3 => (byte)(0xE2 + (key - 0xA2)),
-            0xA4 or 0xA5 => (byte)(0xE4 + (key - 0xA4)),
-            0x5B or 0x5C => (byte)(0xE3 + (key - 0x5B)),
-            _ => (byte)0,
-        }).Where(usage => usage != 0);
-
-    private static bool TryMapVirtualKey(int virtualKey, out byte usage, out byte modifier)
-    {
-        usage = 0;
-        modifier = 0;
-        if (virtualKey is >= 0x41 and <= 0x5A) { usage = (byte)(virtualKey - 0x41 + 4); return true; }
-        if (virtualKey is >= 0x31 and <= 0x39) { usage = (byte)(virtualKey - 0x31 + 30); return true; }
-        if (virtualKey == 0x30) { usage = 39; return true; }
-        usage = virtualKey switch
-        {
-            0x10 or 0xA0 or 0xA1 => 0x02,
-            0x11 or 0xA2 or 0xA3 => 0x01,
-            0x12 or 0xA4 or 0xA5 => 0x04,
-            0x20 => 0x2C, 0x0D => 0x28, 0x08 => 0x2A, 0x09 => 0x2B,
-            0x1B => 0x29, 0x14 => 0x39, 0x25 => 0x50, 0x26 => 0x52, 0x27 => 0x4F,
-            0x28 => 0x51, 0x2E => 0x4C, 0x2D => 0x49, 0x24 => 0x4A,
-            0x23 => 0x4D, 0x21 => 0x4B, 0x22 => 0x4E, 0x2C => 0x46,
-            0x90 => 0x53, 0x91 => 0x47, 0x13 => 0x48,
-            0xBA => 0x33, 0xBB => 0x2E, 0xBC => 0x36, 0xBD => 0x2D,
-            0xBE => 0x37, 0xBF => 0x38, 0xC0 => 0x35, 0xDB => 0x2F,
-            0xDC => 0x31, 0xDD => 0x30, 0xDE => 0x34,
-            0x60 => 0x62, 0x61 => 0x59, 0x62 => 0x5A, 0x63 => 0x5B,
-            0x64 => 0x5C, 0x65 => 0x5D, 0x66 => 0x5E, 0x67 => 0x5F,
-            0x68 => 0x60, 0x69 => 0x61, 0x6A => 0x55, 0x6B => 0x57,
-            0x6D => 0x56, 0x6E => 0x63, 0x6F => 0x54,
-            0x72 => 0x3C, 0x73 => 0x3D, 0x74 => 0x3E, 0x75 => 0x3F,
-            0x76 => 0x40, 0x77 => 0x41, 0x78 => 0x42, 0x79 => 0x43,
-            0x7A => 0x44, 0x7B => 0x45, _ => (byte)0,
-        };
-        if (virtualKey is 0x10 or 0xA0 or 0xA1 or 0x11 or 0xA2 or 0xA3 or
-            0x12 or 0xA4 or 0xA5)
-        {
-            modifier = usage;
-            usage = 0;
-            return true;
-        }
-        return usage != 0;
     }
 
     private void OnClosed(object? sender, EventArgs e)
@@ -1466,29 +1398,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             _activeControlWindow != 0 ? _activeControlUdid :
                 _viewModel.SelectedDevice?.Udid,
             fromRawInput: true);
-    }
-
-    private static int ModifierKeyIdentity(int virtualKey, int scanCode = 0) => virtualKey switch
-    {
-        0xA0 or 0xA1 => virtualKey,
-        0xA2 or 0xA3 => virtualKey,
-        0xA4 or 0xA5 => virtualKey,
-        0x10 => scanCode == 0x36 ? 0xA1 : 0xA0,
-        0x11 => scanCode == 0x11D ? 0xA3 : 0xA2,
-        0x12 => scanCode == 0x138 ? 0xA5 : 0xA4,
-        _ => virtualKey,
-    };
-
-    private static byte ModifierMask(IEnumerable<int> keys)
-    {
-        byte mask = 0;
-        foreach (var key in keys)
-        {
-            if (key is 0xA0 or 0xA1) mask |= 0x02;
-            else if (key is 0xA2 or 0xA3) mask |= 0x01;
-            else if (key is 0xA4 or 0xA5) mask |= 0x04;
-        }
-        return mask;
     }
 
     private void AddRawControlDelta(double dx, double dy)
@@ -5960,9 +5869,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             _pendingControlStateDirty = false;
             _pendingControlMotionAt = 0;
         }
-        _controlKeyboardUsages.Clear();
-        _controlModifierKeys.Clear();
-        _controlKeyboardModifiers = 0;
+        _keyboardState.Clear();
         StopControlPointerTimer();
     }
 

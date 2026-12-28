@@ -45,6 +45,7 @@
     <Compile Include="..\App\Services\MediaSourceClassifier.cs" Link="MediaSourceClassifier.cs" />
     <Compile Include="..\App\Services\MediaCastEventGate.cs" Link="MediaCastEventGate.cs" />
     <Compile Include="..\App\Services\MediaCastPlaybackControls.cs" Link="MediaCastPlaybackControls.cs" />
+    <Compile Include="..\App\Services\HidKeyboardState.cs" Link="HidKeyboardState.cs" />
     <Compile Include="..\App\Services\HlsMediaPlaybackBridge.cs" Link="HlsMediaPlaybackBridge.cs" />
     <Compile Include="..\App\Services\MediaCastAudioDecoder.cs" Link="MediaCastAudioDecoder.cs" />
     <Compile Include="..\App\Services\MediaRecoveryBackoff.cs" Link="MediaRecoveryBackoff.cs" />
