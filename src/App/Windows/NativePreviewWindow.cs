@@ -89,7 +89,6 @@ internal sealed class NativePreviewWindow : IDisposable
     private const uint SwpFrameChanged = 0x0020;
     private const uint SwpShowWindow = 0x0040;
     private const uint MonitorDefaultToNearest = 2;
-    private const uint CursorShowing = 0x00000001;
     private static readonly nint HwndTopMost = new(-1);
     private static readonly nint HwndNoTopMost = new(-2);
 
@@ -663,7 +662,7 @@ internal sealed class NativePreviewWindow : IDisposable
             if (_capturedMouseButtons != 0)
             {
                 _capturedMouseButtons = 0;
-                _ = ReleaseCapture();
+                if (GetCapture() == hwnd) _ = ReleaseCapture();
             }
             _pointerInput?.Invoke(new PreviewPointerEventArgs(
                 PreviewPointerKind.Reset, 0, 0, 0, 0));
@@ -719,16 +718,8 @@ internal sealed class NativePreviewWindow : IDisposable
                     unchecked((short)(wParam.ToInt64() >> 16)));
                 handled = true;
                 return 0;
-            case WmSetCursor when IsUsbControlEnabledForWindow:
-                // USB touch control never captures the Windows pointer. A
-                // previous reverse-control route may have left the process
-                // cursor hidden, so reassert visibility on every cursor
-                // negotiation for this independent HWND.
-                ShowSystemCursor();
-                handled = true;
-                return 1;
-            case WmSetCursor when IsReverseControlActive:
-                HideSystemCursor();
+            // MainWindow owns the UI thread's ShowCursor count.
+            case WmSetCursor when IsReverseControlActive && !IsUsbControlEnabledForWindow:
                 handled = true;
                 return 1;
             case WmKeyDown or WmSysKeyDown when IsBossKeyHotkey(wParam.ToInt32()):
@@ -1025,43 +1016,15 @@ internal sealed class NativePreviewWindow : IDisposable
 
     private static bool IsKeyDown(int virtualKey) => GetKeyState(virtualKey) < 0;
 
-    private void HideSystemCursor()
+    internal static void ReleaseInactiveCapture()
     {
-        // ShowCursor uses one process-wide display counter. Other native
-        // windows or overlays can increment it after control is enabled, so
-        // assert hidden state whenever this independent HWND owns the cursor.
-        var cursor = new CursorInfo
+        foreach (var window in OpenWindows.ToArray())
         {
-            Size = (uint)Marshal.SizeOf<CursorInfo>(),
-        };
-        if (!GetCursorInfo(ref cursor))
-        {
-            Log("independent_cursor_query_failed",
-                ("win32_error", Marshal.GetLastWin32Error()));
-            // The caller still consumes WM_SETCURSOR. Do not change
-            // ShowCursor's display count when it cannot be queried: repeated
-            // cursor messages would otherwise leave it hidden after reverse
-            // control has been turned off.
-            return;
+            if (window._capturedMouseButtons == 0 || window.IsPointerInputActive) continue;
+            window._capturedMouseButtons = 0;
+            if (window._handle != 0 && GetCapture() == window._handle)
+                _ = ReleaseCapture();
         }
-        if ((cursor.Flags & CursorShowing) != 0)
-            while (ShowCursor(false) >= 0) { }
-    }
-
-    private void ShowSystemCursor()
-    {
-        var cursor = new CursorInfo
-        {
-            Size = (uint)Marshal.SizeOf<CursorInfo>(),
-        };
-        if (!GetCursorInfo(ref cursor))
-        {
-            Log("independent_cursor_query_failed",
-                ("win32_error", Marshal.GetLastWin32Error()));
-            return;
-        }
-        if ((cursor.Flags & CursorShowing) == 0)
-            while (ShowCursor(true) < 0) { }
     }
 
     private void EnsureFixedWindow()
@@ -1190,16 +1153,6 @@ internal sealed class NativePreviewWindow : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct CursorInfo
-    {
-        internal uint Size;
-        internal uint Flags;
-        internal nint Cursor;
-        internal int X;
-        internal int Y;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
     private struct MonitorInfo
     {
         internal uint Size;
@@ -1239,11 +1192,7 @@ internal sealed class NativePreviewWindow : IDisposable
     private static extern bool SetForegroundWindow(nint window);
 
     [DllImport("user32.dll")]
-    private static extern int ShowCursor([MarshalAs(UnmanagedType.Bool)] bool show);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetCursorInfo(ref CursorInfo cursorInfo);
+    private static extern nint GetCapture();
 
     [DllImport("user32.dll")]
     private static extern nint GetForegroundWindow();

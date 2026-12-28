@@ -1429,16 +1429,15 @@ var nativePreviewHostCode = File.ReadAllText(Path.Combine(sourceDirectory,
     "App", "Controls", "NativePreviewHost.cs"));
 Equal(true,
     mainWindowCode.Contains("SetWindowsCursorHidden(true);", StringComparison.Ordinal) &&
-    !mainWindowCode.Contains("if (_windowsCursorHidden == hidden) return;",
-        StringComparison.Ordinal) &&
-    nativePreviewWindowCode.Contains("HideSystemCursor();", StringComparison.Ordinal) &&
-    mainWindowCode.Contains("IsSystemCursorVisible(out", StringComparison.Ordinal) &&
-    nativePreviewWindowCode.Contains("GetCursorInfo(ref cursor)",
-        StringComparison.Ordinal) &&
+    mainWindowCode.Contains("if (_cursorHideCount != 0) return;", StringComparison.Ordinal) &&
+    mainWindowCode.Contains("while (_cursorHideCount > 0)", StringComparison.Ordinal) &&
+    mainWindowCode.Contains("_cursorHideCount--;", StringComparison.Ordinal) &&
+    !nativePreviewWindowCode.Contains("ShowCursor(", StringComparison.Ordinal) &&
+    nativePreviewWindowCode.Contains("GetCapture() == window._handle", StringComparison.Ordinal) &&
     !mainWindowCode.Contains("SetCursor(0);", StringComparison.Ordinal) &&
     !nativePreviewWindowCode.Contains("SetCursor(0);", StringComparison.Ordinal) &&
     mainWindowCode.Contains("ClearBluetoothControlInputState", StringComparison.Ordinal),
-    "independent reverse control continuously reasserts the process-wide hidden cursor state");
+    "main window balances cursor changes and detached previews release only their own capture");
 var independentCloseStart = mainWindowCode.IndexOf(
     "private async void OnIndependentPreviewClosed", StringComparison.Ordinal);
 var independentCloseEnd = independentCloseStart >= 0

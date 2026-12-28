@@ -24,7 +24,19 @@ internal sealed class NativePreviewHost : HwndHost
     private byte _capturedMouseButtons;
     private bool _isFullScreenPresentation;
 
-    internal bool CapturePointerInput { get; set; }
+    internal bool CapturePointerInput
+    {
+        get;
+        set
+        {
+            field = value;
+            if (!value && _capturedMouseButtons != 0)
+            {
+                _capturedMouseButtons = 0;
+                if (_window != 0 && GetCapture() == _window) _ = ReleaseCapture();
+            }
+        }
+    }
     internal bool SuppressMouseMove { get; set; }
     internal bool IsFullScreenPresentation
     {
@@ -164,7 +176,7 @@ internal sealed class NativePreviewHost : HwndHost
             if (message is 0x0008 or 0x001F or 0x0215) // focus/capture lost
             {
                 _capturedMouseButtons = 0;
-                _ = ReleaseCapture();
+                if (GetCapture() == _window) _ = ReleaseCapture();
                 PointerInput?.Invoke(this, new PreviewPointerEventArgs(
                     PreviewPointerKind.Reset, 0, 0, 0, 0));
                 KeyboardInput?.Invoke(this, new PreviewKeyboardEventArgs(
@@ -301,6 +313,9 @@ internal sealed class NativePreviewHost : HwndHost
     [DllImport("gdi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DeleteObject(nint value);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetCapture();
 
     [DllImport("user32.dll")]
     private static extern nint SetCapture(nint window);

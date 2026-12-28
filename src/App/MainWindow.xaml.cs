@@ -212,7 +212,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private readonly HashSet<byte> _controlKeyboardUsages = [];
     private readonly HashSet<int> _controlModifierKeys = [];
     private byte _controlKeyboardModifiers;
-    private bool _windowsCursorHidden;
+    private int _cursorHideCount;
     private nint _activeControlWindow;
     private string? _activeControlUdid;
     private bool _rawMouseInputEnabled;
@@ -231,7 +231,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private const int WmHotKey = 0x0312;
     private const int WmSetCursor = 0x0020;
     private const int WmActivateApp = 0x001C;
-    private const int WmSetFocus = 0x0007;
     private const int WmKillFocus = 0x0008;
     private const int WmCancelMode = 0x001F;
     private const int WmCaptureChanged = 0x0215;
@@ -261,7 +260,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private const ushort RawMouseMiddleDown = 0x0010;
     private const ushort RawMouseMiddleUp = 0x0020;
     private const ushort RawMouseWheel = 0x0400;
-    private const uint CursorShowing = 0x00000001;
     private const double LightweightDefaultPreviewAspect = 1206d / 2622d;
     private const double LightweightMinimumPreviewWidth = 320;
     private const double LightweightNormalPortraitPreviewWidth = 340;
@@ -1287,16 +1285,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             handled = true;
             return 0;
         }
-        if (message == WmSetCursor && IsBluetoothControlActive)
+        if (message == WmSetCursor && _cursorHideCount != 0)
         {
-            SetWindowsCursorHidden(true);
             handled = true;
             return 1;
-        }
-        if ((message is WmActivateApp or WmSetFocus) &&
-            IsBluetoothControlActive)
-        {
-            SetWindowsCursorHidden(true);
         }
         if (!WindowsAutoPlayGuard.ShouldCancel(message,
                 _viewModel.HasAnyCaptureSession))
@@ -1340,8 +1332,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             Target = keyboardEnabled ? hwnd : 0,
         };
         var registered = RegisterRawInputDevices(devices, (uint)devices.Length, deviceSize);
-        _rawMouseInputEnabled = registered && mouseEnabled;
-        _rawKeyboardInputEnabled = registered && keyboardEnabled;
+        // A failed removal can leave NOLEGACY in effect. Keep the last
+        // successful state so the next cleanup retries the removal.
+        if (registered)
+        {
+            _rawMouseInputEnabled = mouseEnabled;
+            _rawKeyboardInputEnabled = keyboardEnabled;
+        }
         _viewModel.AddDiagnosticLog(AppLog.Event("raw_input_registration",
             ("mouse_enabled", mouseEnabled), ("keyboard_enabled", keyboardEnabled),
             ("registered", registered),
@@ -1380,7 +1377,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             ProcessRawKeyboardInput(input.Keyboard);
             return;
         }
-        if (input.Header.Type != RimTypeMouse) return;
+        if (input.Header.Type != RimTypeMouse || !_rawMouseInputEnabled ||
+            !IsBluetoothControlActive) return;
 
         var sourceWidth = _viewModel.SourceVideoWidth;
         var sourceHeight = _viewModel.SourceVideoHeight;
@@ -5336,6 +5334,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var controlActive = IsBluetoothControlActive;
         var usbControlActive = IsUsbControlActive;
         var usbControlConnected = _viewModel.UsbControlIsInputEnabled;
+        NativePreviewWindow.ReleaseInactiveCapture();
         MainPreviewHost.CapturePointerInput =
             (controlActive || usbControlActive) && _activeControlWindow == 0;
         if ((controlActive || usbControlActive) && _activeControlWindow == 0)
@@ -5367,6 +5366,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         // Hiding a native window or losing its Bluetooth route does not restore
         // process-wide cursor, keyboard, raw-input, or clipping state by itself.
         MainPreviewHost.CapturePointerInput = false;
+        NativePreviewWindow.ReleaseInactiveCapture();
         SetWindowsCursorHidden(false);
         SetSystemKeySuppression(false);
         RegisterRawInput(false, false);
@@ -6961,40 +6961,21 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void SetWindowsCursorHidden(bool hidden)
     {
+        // Balance only our own ShowCursor calls. Global cursor visibility
+        // can reflect another application while focus is changing.
         if (hidden)
         {
-            if (IsSystemCursorVisible(out var queryFailed))
-                while (ShowCursor(false) >= 0) { }
-            else if (queryFailed && !_windowsCursorHidden)
-                ShowCursor(false);
-            _windowsCursorHidden = true;
+            if (_cursorHideCount != 0) return;
+            do { _cursorHideCount++; } while (ShowCursor(false) >= 0);
         }
         else
         {
-            if (!IsSystemCursorVisible(out var queryFailed))
+            while (_cursorHideCount > 0)
             {
-                if (queryFailed && _windowsCursorHidden) ShowCursor(true);
-                else while (ShowCursor(true) < 0) { }
+                ShowCursor(true);
+                _cursorHideCount--;
             }
-            _windowsCursorHidden = false;
         }
-    }
-
-    private bool IsSystemCursorVisible(out bool queryFailed)
-    {
-        var cursor = new CursorInfo
-        {
-            Size = (uint)Marshal.SizeOf<CursorInfo>(),
-        };
-        if (!GetCursorInfo(ref cursor))
-        {
-            queryFailed = true;
-            _viewModel.AddDiagnosticLog(AppLog.Event("windows_cursor_query_failed",
-                ("win32_error", Marshal.GetLastWin32Error())));
-            return false;
-        }
-        queryFailed = false;
-        return (cursor.Flags & CursorShowing) != 0;
     }
 
     private void SetSystemKeySuppression(bool enabled)
@@ -7115,25 +7096,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         internal uint ExtraInformation;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct CursorInfo
-    {
-        internal uint Size;
-        internal uint Flags;
-        internal nint Cursor;
-        internal int X;
-        internal int Y;
-    }
-
     [DllImport("user32.dll")]
     private static extern nint MonitorFromWindow(nint window, uint flags);
 
     [DllImport("user32.dll")]
     private static extern int ShowCursor([MarshalAs(UnmanagedType.Bool)] bool show);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetCursorInfo(ref CursorInfo cursorInfo);
 
     private delegate nint LowLevelKeyboardProc(int code, nint wParam, nint lParam);
 
