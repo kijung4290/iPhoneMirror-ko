@@ -264,12 +264,52 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private const double LightweightMinimumWindowWidth = 640;
     private const double LightweightWorkAreaInset = 24;
 
+    private bool _controlModalOpen;
+    private bool BluetoothPopupOpen => BluetoothControlNoticePolicy.BlocksInput(
+        BluetoothControlNoticeWindow.HasActiveNotice, _reverseControlWindow is not null,
+        _controlModalOpen);
+
+    private void OnControlModalChanged(object? sender, EventArgs e)
+    {
+        _controlModalOpen = ComponentDispatcher.IsThreadModal;
+        OnControlPopupChanged(sender, e);
+    }
+
+    private void OnControlPopupChanged(object? sender, EventArgs e)
+    {
+        if (!_viewModel.IsBluetoothControlEnabled || _windowSource is null) return;
+        if (BluetoothPopupOpen)
+        {
+            var wasCapturing = _rawMouseInputEnabled || _cursorHideCount != 0;
+            ClearBluetoothControlInputState();
+            if (wasCapturing) ReleasePopupInputAsync();
+            return;
+        }
+        // Let the closing dialog restore focus and any next dialog open first.
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            if (_windowSource is not null && !BluetoothPopupOpen &&
+                _viewModel.IsBluetoothControlEnabled)
+                ApplyBluetoothControlInputState();
+        });
+    }
+
+    private async void ReleasePopupInputAsync()
+    {
+        try { await _viewModel.ReleaseBluetoothControlInputAsync(); }
+        catch (Exception error)
+        {
+            _viewModel.AddDiagnosticLog(AppLog.Event("popup_input_release_failed",
+                ("error", AppLog.Error(error))));
+        }
+    }
+
     private bool IsBluetoothControlActive => IsBluetoothControlActiveFor(
         _activeControlWindow != 0 ? _activeControlUdid : _viewModel.SelectedDevice?.Udid);
 
     private bool IsBluetoothControlActiveFor(string? udid)
     {
-        if (_bossKeyHidden || !_viewModel.BluetoothControlIsInputEnabled ||
+        if (_bossKeyHidden || BluetoothPopupOpen || !_viewModel.BluetoothControlIsInputEnabled ||
             string.IsNullOrWhiteSpace(udid) ||
             !_viewModel.IsBluetoothControlTarget(udid)) return false;
         return _activeControlWindow != 0
@@ -379,6 +419,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         _windowSource = (HwndSource?)PresentationSource.FromVisual(this);
         _windowSource?.AddHook(WindowMessageHook);
+        BluetoothControlNoticeWindow.ActiveNoticeOpened += OnControlPopupChanged;
+        BluetoothControlNoticeWindow.ActiveNoticeClosed += OnControlPopupChanged;
+        ComponentDispatcher.EnterThreadModal += OnControlModalChanged;
+        ComponentDispatcher.LeaveThreadModal += OnControlModalChanged;
         RegisterBluetoothControlHotkey();
     }
 
@@ -1184,6 +1228,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             _rawInputBuffer = 0;
             _rawInputBufferSize = 0;
         }
+        BluetoothControlNoticeWindow.ActiveNoticeOpened -= OnControlPopupChanged;
+        BluetoothControlNoticeWindow.ActiveNoticeClosed -= OnControlPopupChanged;
+        ComponentDispatcher.EnterThreadModal -= OnControlModalChanged;
+        ComponentDispatcher.LeaveThreadModal -= OnControlModalChanged;
         _windowSource?.RemoveHook(WindowMessageHook);
         _windowSource = null;
     }
@@ -1527,9 +1575,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             var window = new DeviceBindingWindow(this, _viewModel.Devices, _viewModel);
             _reverseControlWindow = window;
+            OnControlPopupChanged(window, EventArgs.Empty);
             window.Closed += (_, _) =>
             {
-                if (ReferenceEquals(_reverseControlWindow, window)) _reverseControlWindow = null;
+                if (!ReferenceEquals(_reverseControlWindow, window)) return;
+                _reverseControlWindow = null;
+                OnControlPopupChanged(window, EventArgs.Empty);
             };
             window.Show();
             window.Activate();
@@ -1537,6 +1588,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         catch (Exception error)
         {
             _reverseControlWindow = null;
+            OnControlPopupChanged(this, EventArgs.Empty);
             DiagnosticLogger.Exception("ui", "device_binding_window_open_failed", error);
             AppPromptWindow.Inform("기기 바인더", $"기기 바인더를 열 수 없습니다: {error.Message}");
         }

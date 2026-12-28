@@ -1795,6 +1795,10 @@ internal sealed class MainViewModel : INotifyPropertyChanged
             if (!_bluetoothControlEnabled || !_bluetoothControl.IsConnected ||
                 !calibrated) return;
             _bluetoothControlCalibrated = true;
+            // A saved device can still show a waiting window on reconnect,
+            // even when the once-per-session connected notice is skipped.
+            if (!_bluetoothControlNoticePending)
+                BluetoothControlNoticeWindow.CloseWaiting();
             // The integrated reverse-control wizard intentionally does not
             // show the legacy waiting notice. Once the selected stable client
             // is bound, allow input directly after calibration.

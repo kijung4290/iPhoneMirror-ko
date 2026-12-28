@@ -7,6 +7,9 @@ namespace IPhoneMirror.App.Services;
 /// </summary>
 internal sealed class BluetoothControlNoticePolicy
 {
+    internal static bool BlocksInput(bool notice, bool bindingWindow, bool modal) =>
+        notice || bindingWindow || modal;
+
     private readonly HashSet<string> _shownDeviceIds =
         new(StringComparer.OrdinalIgnoreCase);
 

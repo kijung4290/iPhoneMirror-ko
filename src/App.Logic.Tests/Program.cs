@@ -2805,6 +2805,12 @@ Equal(BluetoothDeviceOrientation.Landscape,
 Equal(BluetoothDeviceOrientation.Unknown,
     BluetoothMouseOrientationMapper.Detect(0, 0),
     "Bluetooth orientation remains unknown before the first frame");
+for (int popups = 0; popups < 8; popups++)
+{
+    Equal(popups != 0, BluetoothControlNoticePolicy.BlocksInput(
+        (popups & 1) != 0, (popups & 2) != 0, (popups & 4) != 0),
+        $"Bluetooth capture waits for all dialogs to close ({popups})");
+}
 var bluetoothNoticePolicy = new BluetoothControlNoticePolicy();
 Equal(true, bluetoothNoticePolicy.ShouldShowForDevice("00008101-TEST-A"),
     "Bluetooth guidance is shown for the first device use in this application run");

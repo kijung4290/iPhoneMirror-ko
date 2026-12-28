@@ -95,9 +95,20 @@ public sealed partial class BluetoothControlNoticeWindow :
         _state == NoticeState.ReportMapChanged ? Visibility.Visible : Visibility.Collapsed;
 
     internal static event EventHandler? ActiveNoticeClosed;
+    internal static event EventHandler? ActiveNoticeOpened;
+    internal static bool HasActiveNotice => _active is not null;
+
+    internal static void CloseWaiting()
+    {
+        if (_active is { _state: NoticeState.Waiting }) _active.Close();
+    }
 
     private BluetoothControlNoticeWindow(Window owner, bool previewOnly = false)
     {
+        Loaded += (_, _) =>
+        {
+            if (ReferenceEquals(_active, this)) ActiveNoticeOpened?.Invoke(this, EventArgs.Empty);
+        };
         _previewOnly = previewOnly;
         Owner = owner;
         DataContext = this;
@@ -109,7 +120,8 @@ public sealed partial class BluetoothControlNoticeWindow :
         {
             _closeTimer.Stop();
             LocalizationService.LanguageChanged -= OnLanguageChanged;
-            if (ReferenceEquals(_active, this)) _active = null;
+            if (!ReferenceEquals(_active, this)) return;
+            _active = null;
             ActiveNoticeClosed?.Invoke(this, EventArgs.Empty);
         };
     }
